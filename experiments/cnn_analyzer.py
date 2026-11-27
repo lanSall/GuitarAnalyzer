@@ -51,6 +51,9 @@ class CnnAnalyzer(DspAnalyzer):
     def _input_spectrogram(self, audio):
         return spectrogram(audio, self.predictor.bank)
 
+    def _pitch_logits(self, audio, embedding):
+        return self.predictor.model.pitch_head(embedding)
+
     def _fallback_prediction(self, clip, ring, onset):
         return None
 
@@ -75,7 +78,7 @@ class CnnAnalyzer(DspAnalyzer):
             p = self.predictor
             with torch.inference_mode():
                 embedding = p.model.embed(self._input_spectrogram(audio))
-                pitch_probs = p.model.pitch_head(embedding).softmax(dim=1)
+                pitch_probs = self._pitch_logits(audio, embedding).softmax(dim=1)
                 pitch_id = pitch_probs.argmax(dim=1)
                 midi = p.board.pitch_midi(pitch_id)
                 harmonics = standardized_harmonics(audio, midi, p.stats)

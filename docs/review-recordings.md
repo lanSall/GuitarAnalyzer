@@ -10,6 +10,8 @@ automatically to training. See [results and remaining errors](../experiments/con
 
 Optional **Experimental: sensitive pluck detection (v5)** uses the same models with a lower detector threshold. It recovers more fast exercise notes but has per-take regressions; main v4 remains recommended. See [sensitivity results](../experiments/context_decisions/MAIN_V4_SENSITIVITY.md).
 
+Optional **Experimental: attack-aware pitch + peak selection (v6)** is the latest saved accuracy candidate: 162/172 chart positions with three extras, compared with main v4’s 155/172 with six. Checked 70/70 and older 37/37 positions remain, with their existing extra counts. Main v4 remains the default: v6 produced more false detections in an additional synthetic stress test and still needs live testing. [Study and tradeoffs](../experiments/attack_refinement/README.md).
+
 Each detected pluck flashes white on its string and fret/open-string marker, with a brief PLUCK label. `pluck ×2`, `×3`, etc. counts consecutive detections of the same note on that string while it remains active. The flash starts when the model reports the result, so it remains visible despite the CNN's delay. Changing note, release, Clear or a fresh playback resets the appropriate count. A missed detection produces no flash.
 
 1. Press **Record**, play anything you want to test, then **Pause recording**. Recording again appends to the same take; time spent paused is omitted. Alternatively, **Open…** loads an existing WAV or FLAC.

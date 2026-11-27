@@ -4,6 +4,8 @@ The main model is **Main: pluck CNN + ringing cancellation (v4)** (`cnn_plucks_v
 
 Optional **Experimental: sensitive pluck detection (v5)** recovers more fast exercise notes (161/172 versus 155/172) but regresses some G-repeat cases. Main v4 stays recommended. [Comparison and limitations](experiments/context_decisions/MAIN_V4_SENSITIVITY.md).
 
+Optional **Experimental: attack-aware pitch + peak selection (v6)** is the latest saved accuracy candidate: 162/172 chart positions with three extras, compared with main v4’s 155/172 with six. Checked 70/70 and older 37/37 positions remain, with their existing extra counts. Main v4 remains the default: v6 produced more false detections in an additional synthetic stress test and still needs live testing. [Study and tradeoffs](experiments/attack_refinement/README.md).
+
 A real-time, string-aware guitar monitor. It listens to an acoustic guitar through a single pickup, works out which **string and fret** produced each note, and writes the result as tablature while you play.
 
 Most pitch trackers only tell you *which note* sounded. On a guitar, the same pitch can come from up to three strings (A2 is the open A string or the 5th fret of the low E), so the monitor combines signal processing with small neural networks trained on single-note recordings to choose the string.

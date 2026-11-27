@@ -97,7 +97,7 @@ class AnalyzerOptionTests(unittest.TestCase):
                         w.close()
 
     def test_retired_options_are_unavailable_with_clear_errors(self):
-        self.assertEqual(set(ANALYZERS), {"dsp", "trained", "cnn_context", "cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5"})
+        self.assertEqual(set(ANALYZERS), {"dsp", "trained", "cnn_context", "cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5", "cnn_plucks_v6"})
 
     @unittest.skipUnless((ROOT / "models/experiments/pluck_cnn_v1.pt").exists(), "requires local weights")
     def test_sensitive_variant_is_opt_in_and_records_same_weights_and_actual_threshold(self):
@@ -113,6 +113,37 @@ class AnalyzerOptionTests(unittest.TestCase):
         self.assertEqual(original['model_files'],selected['model_files'])
         self.assertEqual(candidate.post,main.post)
         self.assertTrue(candidate.picking_only)
+
+    @unittest.skipUnless((ROOT / "models/experiments/pluck_cnn_v1.pt").exists(), "requires local weights")
+    def test_attack_refinement_is_separate_and_records_full_policy(self):
+        from guitar_hmi.analyzer_options import describe_analyzer
+        from experiments.attack_refinement.peaks import ConfidencePeakDetector
+        main=make_analyzer('cnn_plucks_v4',48000)
+        candidate=make_analyzer('cnn_plucks_v6',48000)
+        self.assertIsInstance(candidate.onsets,ConfidencePeakDetector)
+        self.assertNotIsInstance(main.onsets,ConfidencePeakDetector)
+        metadata=describe_analyzer(candidate,'cnn_plucks_v6')
+        self.assertEqual(metadata['kind'],'cnn_plucks_v6')
+        self.assertEqual(metadata['configuration']['onset_confidence'],.55)
+        self.assertEqual(metadata['configuration']['pitch_input_frames'],8)
+        self.assertEqual(metadata['configuration']['peak_competition_s'],.08)
+        self.assertEqual(metadata['configuration']['weak_candidate_min_rise_db'],4.)
+        self.assertTrue(metadata['configuration']['pitch_startup_full_window'])
+        self.assertEqual(metadata['model_files'],describe_analyzer(main,'cnn_plucks_v4')['model_files'])
+        self.assertEqual(candidate.post,12000)
+        self.assertEqual(main.onsets.threshold,.7)
+
+    def test_launcher_persists_v6_and_routes_review_to_picking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings=QSettings(str(Path(directory)/'v6.ini'),QSettings.IniFormat)
+            settings.setValue('analyzer','cnn_plucks_v6')
+            settings.setValue('mode','chords')
+            with patch.object(launcher,'QSettings',return_value=settings),patch.object(launcher.Launcher,'refresh_devices'):
+                w=launcher.Launcher()
+                self.assertEqual(w.model_choice.currentData(),'cnn_plucks_v6')
+                self.assertFalse(w.mode.isEnabled())
+                self.assertEqual(w._model_args(),['--analyzer','cnn_plucks_v6','--mode','picking'])
+                w.close()
         for kind, successor in RETIRED_ANALYZERS.items():
             with self.subTest(analyzer=kind), self.assertRaisesRegex(ValueError, f"retired; select {successor}"):
                 make_analyzer(kind, 48000)

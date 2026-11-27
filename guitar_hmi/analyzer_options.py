@@ -10,13 +10,14 @@ ANALYZERS = {
     "dsp": "DSP baseline",
     "cnn_plucks_v4": "Main: pluck CNN + ringing cancellation (v4)",
     "cnn_plucks_v5": "Experimental: sensitive pluck detection (v5)",
+    "cnn_plucks_v6": "Experimental: attack-aware pitch + peak selection (v6)",
     "trained": "Benchmark: original DSP pitch + trained string/chord models",
     "cnn_context": "Experimental: before/after-context rescue",
     "cnn_plucks": "Experimental: always-listening pluck CNN",
     "cnn_plucks_v2": "Experimental: pluck CNN + context decisions",
     "cnn_plucks_v3": "Experimental: pluck CNN + pitch agreement",
 }
-CONTINUOUS_ANALYZERS = frozenset({"cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5"})
+CONTINUOUS_ANALYZERS = frozenset({"cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5", "cnn_plucks_v6"})
 PICKING_ANALYZERS = CONTINUOUS_ANALYZERS | {"cnn_context"}
 # Migrate launcher preferences; retired names are not CLI aliases.
 RETIRED_ANALYZERS = {"cnn": "cnn_context", "cnn_soft": "cnn_context",
@@ -26,7 +27,7 @@ RETIRED_ANALYZERS = {"cnn": "cnn_context", "cnn_soft": "cnn_context",
 def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
     """Record the actual preset and checkpoint identities for review/evaluation."""
     selected_kind = kind
-    kind = "cnn_plucks_v4" if kind == "cnn_plucks_v5" else kind
+    kind = "cnn_plucks_v4" if kind in ("cnn_plucks_v5", "cnn_plucks_v6") else kind
     paths = [] if kind == "dsp" else [Path(model_path) if model_path else
         {"cnn_context": CONTEXT_MODEL, "cnn_plucks": PLUCK_MODEL,
          "cnn_plucks_v2": PLUCK_MODEL, "cnn_plucks_v3": PLUCK_MODEL,
@@ -70,6 +71,25 @@ def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
                 peak_floor=phase.PEAK_FLOOR,min_frequency_gap=phase.MIN_FREQUENCY_GAP,
                 fit_stride=phase.FIT_STRIDE,fit_rcond=phase.FIT_RCOND,
                 max_frequency_correction=phase.MAX_FREQUENCY_CORRECTION,max_decay_rate=phase.MAX_DECAY_RATE))
+    if selected_kind == "cnn_plucks_v6":
+        config.update(attack_policy="confidence-peaks-early-pitch-v1",
+            peak_competition_s=analyzer.onsets.competition_samples/analyzer.sr,
+            minimum_detector_separation_s=None if analyzer.onsets.centroid else analyzer.onsets.competition_samples/analyzer.sr,
+            analysis_peak_min_separation_s=analyzer.onsets.competition_samples/analyzer.sr,
+            onset_timestamp_policy='confidence-centroid' if analyzer.onsets.centroid else 'selected-peak',
+            pitch_input_frames=analyzer.frames,pitch_feature_window_s=.16,
+            pitch_normalization_window_s=.25,string_feature_window_s=.25,
+            pitch_startup_full_window=analyzer.warm_pitch,
+            weak_detector_max_score=.6,weak_candidate_min_rise_db=analyzer.weak_min_rise,
+            preserve_validated_repeats=True,
+            recipe=dict(threshold=analyzer.onsets.threshold,frames=analyzer.frames,
+                pitch_only=analyzer.pitch_only,warm_pitch=analyzer.warm_pitch,
+                peak_gap=analyzer.onsets.competition_samples/analyzer.sr,
+                weak_min_rise=analyzer.weak_min_rise,context_gate=analyzer.context_gate,
+                pitch_review=analyzer.pitch_review,spectral_s=analyzer.spectral_s,
+                pitch_min_score=analyzer.pitch_min_score,low_phase=analyzer.low_phase,
+                ambiguous_score=analyzer.ambiguous_score,time_centroid=analyzer.onsets.centroid,
+                residual_pitch=analyzer.residual_pitch))
     return dict(kind=selected_kind, name=analyzer.name, mode=analyzer.mode, sample_rate=analyzer.sr,
                 chords_requested=chords, configuration=config,
                 model_files=[dict(path=str(p.resolve()), sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths])
@@ -91,12 +111,17 @@ def make_analyzer(kind, sr, model_path=None, chords="auto"):
     path = Path(model_path) if model_path else {
         "cnn_context": CONTEXT_MODEL, "cnn_plucks": PLUCK_MODEL,
         "cnn_plucks_v2": PLUCK_MODEL, "cnn_plucks_v3": PLUCK_MODEL,
-        "cnn_plucks_v4": PLUCK_MODEL}.get(kind, MODEL)
+        "cnn_plucks_v4": PLUCK_MODEL, "cnn_plucks_v6": PLUCK_MODEL}.get(kind, MODEL)
     if not path.exists():
         raise ValueError(f"No model at {path}. Select another model or train this one first.")
     if kind in PICKING_ANALYZERS:
         import torch
         torch.set_num_threads(4)
+    if kind == "cnn_plucks_v6":
+        from experiments.attack_refinement.analyzer import AttackRefinementAnalyzer,SELECTED_POLICY
+        analyzer = AttackRefinementAnalyzer(sr,path,**SELECTED_POLICY)
+        analyzer.name = "EXPERIMENT: attack-aware pitch + peak selection (v6)"
+        return analyzer
     if kind == "cnn_plucks":
         from experiments.pluck_cnn.detector import make_analyzer as make_pluck_analyzer
         return make_pluck_analyzer(sr, path, threshold=.7)
