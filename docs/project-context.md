@@ -4,7 +4,9 @@ Read this before changing Guitar Analyzer. It is the state of the repo as of 202
 
 ## What this is
 
-November 26 promotion (local until the promotion commit): v4 is the main picking analyzer. Its stable key remains cnn_plucks_v4 and weights/decision policy are unchanged. New launcher settings and CLI calls without --model/--analyzer default to v4. Explicit saved selections and legacy --model still work. The original trained analyzer is labeled Benchmark and retained for comparison and chords. All three checkpoint files remain local/gitignored. Sensitivity study: experiments/context_decisions/promotion_study.py; results under models/experiments/main_v4_sensitivity_20261126*. No study policy is automatically promoted.
+Sensitivity follow-up: optional cnn_plucks_v5 lowers only the detector threshold to 0.60. Main v4 remains unchanged/default. Seven-policy sweep and public factory: 70/70 + one extra; 161/172 chart positions + six extras; older 37/37 + no extras. Normal-slow G repeat loses one correct result; soft-slow G gains an extra. Do not call this universally superior to v4. All 165 tests pass, metadata preserves v5 identity, actual threshold and same three checkpoint hashes. Details: experiments/context_decisions/MAIN_V4_SENSITIVITY.md. No training/weight changes or native audio retest.
+
+November 26 promotion (published as 1a98749 on dark-live-score-future-design): v4 is the main picking analyzer. Its stable key remains cnn_plucks_v4 and weights/decision policy are unchanged. New launcher settings and CLI calls without --model/--analyzer default to v4. Explicit saved selections and legacy --model still work. The original trained analyzer is labeled Benchmark and retained for comparison and chords. All three checkpoint files remain local/gitignored. Sensitivity study: experiments/context_decisions/promotion_study.py; results under models/experiments/main_v4_sensitivity_20261126*. No study policy is automatically promoted.
 
 November 26 live/review workflow update (local/uncommitted): shared resizable
 fretboard/tab/diagnostics, Views/reset, follow/hold scrolling, 4–60 s view ranges,

@@ -4,6 +4,12 @@ Newest first. Dates are commit dates or the day the work happened in chat. Entri
 
 Sources: git log on `dark-live-score-future-design`, and the work in the chat that produced the uncommitted tree. Older commits are summarized from their messages; this chat did not re-read every diff before 2026-11-16.
 
+## 2026-11-26 — accuracy follow-up source snapshot
+
+- **Validation.** All 165 tests pass; public v5 factory independently reproduces 70/70 positions plus one extra, 161/172 broader positions with six extras, and 37/37 older positions with no extras. All 58 frozen benchmark input identities and three active checkpoints remain unchanged. Native playing has not been retested. Source/docs/tests are published with this follow-up commit; reports, audio and checkpoints remain local.
+
+- **Optional sensitive detector v5.** Completed seven-policy replay study, preserving main v4 and all weights/recordings/labels. Threshold 0.60 improves broader chart placements 155/172 →161/172 with six extras both; timed 70/70 plus one extra and older 37/37/no extras remain. Per-take regressions prevent promotion: normal-slow G repeats lose a correct position and soft-slow G repeats gain an extra. Added an opt-in experimental launcher/CLI choice with actual threshold/profile/checkpoint metadata; main defaults stay v4. Other sensitivity/gate alternatives rejected or neutral. Development-only evidence and full tradeoffs: experiments/context_decisions/MAIN_V4_SENSITIVITY.md.
+
 ## 2026-11-26 — model promotion and source snapshot
 
 - **Publication validation.** 164 tests pass, including fresh-launcher main-model defaults and explicit benchmark persistence. The promoted policy reproduces 70/70 checked positions with one extra detection, 155/172 broader chart positions with six extra entries, and 37/37 older positions with no extras. Accuracy sensitivity experiments remain separate from main behavior; results are development measurements, not held-out generalization.

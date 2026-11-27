@@ -9,13 +9,14 @@ PLUCK_MODEL = ROOT / "models" / "experiments" / "pluck_cnn_v1.pt"
 ANALYZERS = {
     "dsp": "DSP baseline",
     "cnn_plucks_v4": "Main: pluck CNN + ringing cancellation (v4)",
+    "cnn_plucks_v5": "Experimental: sensitive pluck detection (v5)",
     "trained": "Benchmark: original DSP pitch + trained string/chord models",
     "cnn_context": "Experimental: before/after-context rescue",
     "cnn_plucks": "Experimental: always-listening pluck CNN",
     "cnn_plucks_v2": "Experimental: pluck CNN + context decisions",
     "cnn_plucks_v3": "Experimental: pluck CNN + pitch agreement",
 }
-CONTINUOUS_ANALYZERS = frozenset({"cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4"})
+CONTINUOUS_ANALYZERS = frozenset({"cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5"})
 PICKING_ANALYZERS = CONTINUOUS_ANALYZERS | {"cnn_context"}
 # Migrate launcher preferences; retired names are not CLI aliases.
 RETIRED_ANALYZERS = {"cnn": "cnn_context", "cnn_soft": "cnn_context",
@@ -24,6 +25,8 @@ RETIRED_ANALYZERS = {"cnn": "cnn_context", "cnn_soft": "cnn_context",
 
 def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
     """Record the actual preset and checkpoint identities for review/evaluation."""
+    selected_kind = kind
+    kind = "cnn_plucks_v4" if kind == "cnn_plucks_v5" else kind
     paths = [] if kind == "dsp" else [Path(model_path) if model_path else
         {"cnn_context": CONTEXT_MODEL, "cnn_plucks": PLUCK_MODEL,
          "cnn_plucks_v2": PLUCK_MODEL, "cnn_plucks_v3": PLUCK_MODEL,
@@ -67,7 +70,7 @@ def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
                 peak_floor=phase.PEAK_FLOOR,min_frequency_gap=phase.MIN_FREQUENCY_GAP,
                 fit_stride=phase.FIT_STRIDE,fit_rcond=phase.FIT_RCOND,
                 max_frequency_correction=phase.MAX_FREQUENCY_CORRECTION,max_decay_rate=phase.MAX_DECAY_RATE))
-    return dict(kind=kind, name=analyzer.name, mode=analyzer.mode, sample_rate=analyzer.sr,
+    return dict(kind=selected_kind, name=analyzer.name, mode=analyzer.mode, sample_rate=analyzer.sr,
                 chords_requested=chords, configuration=config,
                 model_files=[dict(path=str(p.resolve()), sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths])
 
@@ -77,6 +80,11 @@ def make_analyzer(kind, sr, model_path=None, chords="auto"):
         raise ValueError(f"Analyzer {kind} was retired; select {RETIRED_ANALYZERS[kind]} instead.")
     if kind not in ANALYZERS:
         raise ValueError(f"Unknown analyzer: {kind}")
+    if kind == "cnn_plucks_v5":
+        analyzer = make_analyzer("cnn_plucks_v4", sr, model_path, chords)
+        analyzer.onsets.threshold = .6
+        analyzer.name = "EXPERIMENT: sensitive pluck detection (v5)"
+        return analyzer
     if kind == "dsp":
         from .analysis import DspAnalyzer
         return DspAnalyzer(sr)

@@ -2,6 +2,8 @@
 
 The main model is **Main: pluck CNN + ringing cancellation (v4)** (`cnn_plucks_v4`), now the default for new launcher settings and CLI runs. It supports Picking with 250 ms of post-attack audio. The previous **Benchmark: original DSP pitch + trained string/chord models** (`trained`) remains available, including chord modes. Explicit saved choices and legacy `--model` selection are preserved. Model weights remain local and are not included on GitHub.
 
+Optional **Experimental: sensitive pluck detection (v5)** recovers more fast exercise notes (161/172 versus 155/172) but regresses some G-repeat cases. Main v4 stays recommended. [Comparison and limitations](experiments/context_decisions/MAIN_V4_SENSITIVITY.md).
+
 A real-time, string-aware guitar monitor. It listens to an acoustic guitar through a single pickup, works out which **string and fret** produced each note, and writes the result as tablature while you play.
 
 Most pitch trackers only tell you *which note* sounded. On a guitar, the same pitch can come from up to three strings (A2 is the open A string or the 5th fret of the low E), so the monitor combines signal processing with small neural networks trained on single-note recordings to choose the string.

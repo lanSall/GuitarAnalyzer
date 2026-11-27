@@ -97,7 +97,22 @@ class AnalyzerOptionTests(unittest.TestCase):
                         w.close()
 
     def test_retired_options_are_unavailable_with_clear_errors(self):
-        self.assertEqual(set(ANALYZERS), {"dsp", "trained", "cnn_context", "cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4"})
+        self.assertEqual(set(ANALYZERS), {"dsp", "trained", "cnn_context", "cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5"})
+
+    @unittest.skipUnless((ROOT / "models/experiments/pluck_cnn_v1.pt").exists(), "requires local weights")
+    def test_sensitive_variant_is_opt_in_and_records_same_weights_and_actual_threshold(self):
+        from guitar_hmi.analyzer_options import describe_analyzer
+        main = make_analyzer("cnn_plucks_v4",48000)
+        candidate = make_analyzer("cnn_plucks_v5",48000)
+        original = describe_analyzer(main,"cnn_plucks_v4")
+        selected = describe_analyzer(candidate,"cnn_plucks_v5")
+        self.assertEqual(main.onsets.threshold,.7)
+        self.assertEqual(candidate.onsets.threshold,.6)
+        self.assertEqual(selected['kind'],'cnn_plucks_v5')
+        self.assertEqual(selected['configuration']['onset_confidence'],.6)
+        self.assertEqual(original['model_files'],selected['model_files'])
+        self.assertEqual(candidate.post,main.post)
+        self.assertTrue(candidate.picking_only)
         for kind, successor in RETIRED_ANALYZERS.items():
             with self.subTest(analyzer=kind), self.assertRaisesRegex(ValueError, f"retired; select {successor}"):
                 make_analyzer(kind, 48000)
