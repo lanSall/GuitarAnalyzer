@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QVBoxLayout,
     QWidget,
+    QTabWidget,
 )
 
 from .analysis import ANALYSIS_WINDOW_S, PRE_ONSET_S, OnsetDetector, StringState, detect_pitches
@@ -192,7 +193,13 @@ class RecorderWindow(QMainWindow):
         row = QHBoxLayout(central)
         row.addWidget(self._build_setup(), 0)
         row.addWidget(self._build_session(), 1)
-        self.setCentralWidget(central)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(central, "Training clips")
+        from .exercise_recorder import ExerciseRecorder
+        self.exercise_recorder = ExerciseRecorder(source, self.out_dir)
+        self.tabs.addTab(self.exercise_recorder, "Exercises & validation")
+        self.exercise_recorder.busy.connect(lambda active: self.tabs.setTabEnabled(0, not active))
+        self.setCentralWidget(self.tabs)
 
         self.onsets = OnsetDetector(self.sr)
         self.state = "setup"
@@ -406,6 +413,7 @@ class RecorderWindow(QMainWindow):
         }
         self.index, self.saved = 0, []
         self.setup_box.setEnabled(False)
+        self.tabs.setTabEnabled(1, False)
         for b in (self.pause_btn, self.skip_btn, self.undo_btn, self.end_btn):
             b.setEnabled(True)
         self.recent.clear()
@@ -421,6 +429,7 @@ class RecorderWindow(QMainWindow):
                 json.dump(self.session_meta, f, indent=2)
         self.state = "setup"
         self.setup_box.setEnabled(True)
+        self.tabs.setTabEnabled(1, True)
         for b in (self.pause_btn, self.skip_btn, self.undo_btn, self.end_btn):
             b.setEnabled(False)
         self.pause_btn.setText("Pause  [Space]")
@@ -608,6 +617,7 @@ class RecorderWindow(QMainWindow):
         self.status.setStyleSheet(f"color: {color};")
 
     def closeEvent(self, event):
+        self.exercise_recorder.end_session()
         if self.session_file:
             self._end_session()
         self.timer.stop()

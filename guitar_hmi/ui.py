@@ -10,8 +10,10 @@ from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication, QAbstractItemView, QAbstractSpinBox, QHeaderView, QLineEdit,
+    QMenu, QMessageBox, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit, QPlainTextEdit,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -28,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .analysis import MODES
-from .guitar import NUM_FRETS, OPEN_NAMES, midi_to_hz, note_name, string_number
+from .guitar import NUM_FRETS, OPEN_MIDI, OPEN_NAMES, midi_to_hz, note_name, string_number
 
 TAB_DIR = Path(__file__).resolve().parents[1] / "tabs"
 TAB_COLOR, TAB_REVISED_COLOR = "#e2e8f0", "#38bdf8"
@@ -38,16 +40,26 @@ QUALITY_TEXT = {"ringing": "ringing", "muted": "MUTED", "buzz": "BUZZ", "idle": 
 STRING_COLORS = ["#ef4444", "#f59e0b", "#eab308", "#22c55e", "#3b82f6", "#a855f7"]
 GAUGES = [3.4, 2.8, 2.3, 1.8, 1.4, 1.1]
 TIMELINE_S = 8.0
+HISTORY_S = 120.0
 TICK_MS = 16
 AXIS_W = 56
 SHEET_BARS = 8
 SHEET_REFRESH_S = 0.3
+ATTACK_FLASH_S = 0.22
 
 STYLE = """
 QWidget { background: #0f172a; color: #e2e8f0; font-family: 'Segoe UI'; }
 QListWidget { background: #111827; border: 1px solid #1f2937; font-family: Consolas; font-size: 12px; }
 QProgressBar { background: #1f2937; border: none; height: 10px; }
 QProgressBar::chunk { background: #38bdf8; }
+QPushButton, QComboBox { background: #1f2937; border: 1px solid #334155; padding: 4px 8px; }
+QPushButton:checked { background: #164e63; border-color: #38bdf8; }
+QPushButton:disabled { color: #64748b; }
+QSplitter::handle { background: #334155; }
+QTabBar::tab { background: #111827; padding: 5px 12px; }
+QTabBar::tab:selected { background: #1e293b; color: #38bdf8; }
+QTableWidget { background: #111827; gridline-color: #334155; selection-background-color: #164e63; }
+QHeaderView::section { background: #1e293b; padding: 4px; border: none; }
 """
 
 
@@ -61,15 +73,76 @@ class FretboardWidget(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(300)
+        self.setMinimumHeight(190)
         self.strings = []
         self.now = 0.0
         self.quality_text = QUALITY_TEXT
+        self._seen_strikes = set()
+        self._seen_onsets = set()
+        self._attack_at = {}
+        self._repeat_counts = {}
+        self._last_positions = {}
+        self.setToolTip("Each detected pluck flashes white. Pluck ×N counts consecutive detections of the same note on that string.")
 
-    def set_state(self, strings, now):
+    def reset_attacks(self):
+        """A fresh analyzer run can reuse strike IDs from one."""
+        self._seen_strikes.clear()
+        self._seen_onsets.clear()
+        self._attack_at.clear()
+        self._repeat_counts.clear()
+        self._last_positions.clear()
+        self.strings = []
+        self.now = 0.0
+        self.update()
+
+    def _mark_attack(self, index, strike_id, position, displayed_at):
+        if not strike_id or strike_id in self._seen_strikes:
+            return
+        self._seen_strikes.add(strike_id)
+        same_note = self._last_positions.get(index) == position
+        self._repeat_counts[index] = self._repeat_counts.get(index, 0) + 1 if same_note else 1
+        self._last_positions[index] = position
+        self._attack_at[index] = displayed_at
+
+    def set_state(self, strings, now, events=None):
+        if now < self.now:
+            self.reset_attacks()
+        displayed_at = time.monotonic()
+        for st in strings:
+            if not st.active:
+                self._last_positions.pop(st.index, None)
+                self._repeat_counts.pop(st.index, None)
+                self._attack_at.pop(st.index, None)
+        current = {st.strike_id: st for st in strings if st.active and st.strike_id}
+        if events is None:
+            for st in current.values():
+                self._mark_attack(st.index, st.strike_id, (st.midi, st.fret), displayed_at)
+        else:
+            # Events retain multiple plucks between paints; revisions reuse their original IDs.
+            for ev in events:
+                if ev.time in self._seen_onsets:
+                    # Chord refinements can allocate replacement IDs for the same attack.
+                    self._seen_strikes.update(ev.strike_ids.values())
+                    continue
+                for index, fret in ev.frets.items():
+                    sid = ev.strike_ids.get(index)
+                    st = current.get(sid)
+                    target = st.index if st else index
+                    position = (st.midi, st.fret) if st else (OPEN_MIDI[index] + fret, fret)
+                    self._mark_attack(target, sid, position, displayed_at)
+                if ev.frets:
+                    self._seen_onsets.add(ev.time)
+        for st in current.values():
+            if st.strike_id in self._seen_strikes:
+                self._repeat_counts.setdefault(st.index, 1)
+                self._last_positions[st.index] = (st.midi, st.fret)
         self.strings = strings
         self.now = now
         self.update()
+
+    def _attack_strength(self, index):
+        age = time.monotonic() - self._attack_at.get(index, -1e12)
+        return max(0.0, 1.0 - age / ATTACK_FLASH_S)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -109,6 +182,7 @@ class FretboardWidget(QWidget):
     def _draw_string(self, p, st, y, fx, x0, x1, w):
         i = st.index
         active = st.active and st.fret is not None
+        flash = self._attack_strength(i) if active else 0.0
         color = QColor(QUALITY_COLORS[st.quality if active else "idle"])
         fret = st.fret if active else 0
 
@@ -128,21 +202,29 @@ class FretboardWidget(QWidget):
         for k in range(1, 61):
             path.lineTo(start_x + (x1 - start_x) * k / 60, y + amp * wobble * math.sin(math.pi * k / 60))
         p.setBrush(Qt.NoBrush)
-        if active and self.now - st.onset < 0.18:
-            glow = QColor(color)
-            glow.setAlpha(90)
+        if flash:
+            # Inference arrives after the physical onset; animate from display arrival.
+            glow = QColor("#ffffff")
+            glow.setAlpha(int(160 * flash))
             p.setPen(QPen(glow, GAUGES[i] + 8))
             p.drawPath(path)
         p.setPen(QPen(color if active else QColor("#8b8f96"), GAUGES[i]))
         p.drawPath(path)
 
         if active:
+            cx = x0 - 13 if fret == 0 else (fx[fret - 1] + fx[fret]) / 2
+            if flash:
+                halo = QColor("#ffffff")
+                halo.setAlpha(int(255 * flash))
+                p.setPen(QPen(halo, 3))
+                p.setBrush(Qt.NoBrush)
+                radius = 15 + 9 * (1 - flash)
+                p.drawEllipse(QPointF(cx, y), radius, radius)
             p.setFont(QFont("Segoe UI", 8, QFont.Bold))
             if fret == 0:
                 p.setPen(QPen(color, 2.5))
                 p.drawEllipse(QPointF(x0 - 13, y), 8, 8)
             else:
-                cx = (fx[fret - 1] + fx[fret]) / 2
                 p.setPen(Qt.NoPen)
                 p.setBrush(color)
                 p.drawEllipse(QPointF(cx, y), 12, 12)
@@ -150,6 +232,16 @@ class FretboardWidget(QWidget):
                 p.drawText(QRectF(cx - 12, y - 12, 24, 24), Qt.AlignCenter, str(fret))
 
         px = w - self.PANEL_W + 4
+        if self.height() < 280:
+            p.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            p.setPen(color if active else QColor("#64748b"))
+            text = (f"{note_name(st.midi)}  fret {st.fret}  ·  ×{self._repeat_counts.get(i, 0)}"
+                    if active else "—")
+            p.drawText(QRectF(px, y - 15, 220, 18), Qt.AlignLeft | Qt.AlignVCenter, text)
+            p.setPen(Qt.NoPen)
+            p.setBrush(color if active else QColor("#1f2937"))
+            p.drawRect(QRectF(px, y + 5, 210 * (_norm_level(st.level_db) if active else 1), 3))
+            return
         p.setFont(QFont("Segoe UI", 11, QFont.Bold))
         p.setPen(color if active else QColor("#64748b"))
         text = f"{note_name(st.midi):<4} fret {st.fret}" if active else "—"
@@ -164,6 +256,15 @@ class FretboardWidget(QWidget):
         if active:
             p.setBrush(color)
             p.drawRect(QRectF(px, y + 2, bar_w * _norm_level(st.level_db), 5))
+            p.setFont(QFont("Segoe UI", 8, QFont.Bold))
+            p.setPen(QColor("#cbd5e1"))
+            p.drawText(QRectF(px, y + 9, 125, 15), Qt.AlignLeft | Qt.AlignVCenter,
+                       f"pluck ×{self._repeat_counts.get(i, 0)}")
+            if flash:
+                label = QColor("#fef08a")
+                label.setAlpha(int(255 * flash))
+                p.setPen(label)
+                p.drawText(QRectF(px + 130, y + 9, 100, 15), Qt.AlignLeft | Qt.AlignVCenter, "PLUCK")
 
 
 class SheetView(QWidget):
@@ -210,7 +311,7 @@ def _engrave_live(musicxml):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, source, analyzer):
+    def __init__(self, source, analyzer, sheet=True):
         super().__init__()
         self.source = source
         self.analyzer = analyzer
@@ -221,29 +322,48 @@ class MainWindow(QMainWindow):
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(4)
         layout.addLayout(self._build_header())
         self.fretboard = FretboardWidget()
-        layout.addWidget(self.fretboard, 3)
-        layout.addWidget(self._build_timeline(), 3)
-        split = QSplitter(Qt.Horizontal)
+        layout.addLayout(self._build_controls())
+        self.workspace = QSplitter(Qt.Vertical)
+        self.workspace.setChildrenCollapsible(False)
+        self.workspace.addWidget(self.fretboard)
+        self._build_timeline()
+        split = self.tab_split = QSplitter(Qt.Horizontal)
         tab = self._build_tab()
         tab.setMinimumWidth(320)
+        tab.setMinimumHeight(125)
         split.addWidget(tab)
-        self.sheet = SheetView()
-        split.addWidget(self.sheet)
-        split.setChildrenCollapsible(False)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 1)
-        split.setSizes([1000, 1000])
-        layout.addWidget(split, 3)
-        bottom = QHBoxLayout()
-        bottom.addWidget(self._build_spectrum(), 1)
+        self.sheet = SheetView() if sheet else None
+        if self.sheet:
+            split.addWidget(self.sheet)
+            split.setChildrenCollapsible(False)
+            split.setStretchFactor(0, 1)
+            split.setStretchFactor(1, 1)
+            split.setSizes([1000, 1000])
+        self.workspace.addWidget(split)
+        self.diagnostics = QTabWidget()
+        self.detected = QTableWidget(0, 4)
+        self.detected.setHorizontalHeaderLabels(["Time (s)", "Detected note", "String", "Fret"])
+        self.detected.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.detected.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.detected.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.detected.verticalHeader().hide()
+        self.detected.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.detected.setToolTip("Model predictions, not checked labels. Click a row to inspect its time. Latest 1,000 shown; exports include all notes.")
+        self.detected.cellClicked.connect(self._inspect_detection)
+        self.diagnostics.addTab(self.detected, "Detected plucks · 0")
+        self.diagnostics.addTab(self.timeline, "String activity")
+        self.spectrum = self._build_spectrum()
+        self.diagnostics.addTab(self.spectrum, "Spectrum")
         self.log = QListWidget()
-        bottom.addWidget(self.log, 1)
-        layout.addLayout(bottom, 2)
+        self.diagnostics.addTab(self.log, "Event log")
+        self.workspace.addWidget(self.diagnostics)
+        layout.addWidget(self.workspace, 1)
         self.setCentralWidget(central)
 
-        self.hist_t = deque(maxlen=int(TIMELINE_S * 1000 / TICK_MS) + 60)
+        self.hist_t = deque(maxlen=int(HISTORY_S * 1000 / TICK_MS) + 60)
         self.hist_lv = deque(maxlen=self.hist_t.maxlen)
         self.strike_items = {}
         self.tab_items = {}
@@ -253,28 +373,46 @@ class MainWindow(QMainWindow):
         self.sheet_sent_at = 0.0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._detection_signature = None
+        self._plain_shortcuts = []
+        self._shortcut("Space", self._space_action)
+        self._shortcut("F", lambda: self.follow.setChecked(not self.follow.isChecked()))
+        self._shortcut("Ctrl+E", self._export_tab, plain=False)
+        self._shortcut("F1", self._shortcut_help, plain=False)
+        self._reset_layout()
+        for key, action in zip(("Ctrl+1", "Ctrl+2", "Ctrl+3"), self.pane_actions[:3]):
+            self._shortcut(key, action.trigger, plain=False)
+        QApplication.instance().focusChanged.connect(self._shortcut_focus)
+        for plot in (self.timeline, self.tab_plot):
+            plot.getViewBox().sigRangeChangedManually.connect(lambda *_: self.follow.setChecked(False))
 
     # ----------------------------------------------------------------- layout
     def _build_header(self):
         header = QHBoxLayout()
         self.chord_label = QLabel("—")
-        self.chord_label.setFont(QFont("Segoe UI", 34, QFont.Bold))
-        self.chord_label.setMinimumWidth(220)
+        self.chord_label.setFont(QFont("Segoe UI", 26, QFont.Bold))
+        self.chord_label.setMinimumWidth(110)
         header.addWidget(self.chord_label)
 
         mid = QVBoxLayout()
         self.detail_label = QLabel("Play open strings one at a time. Low E should peak near the 82 Hz tick.")
-        self.detail_label.setFont(QFont("Segoe UI", 13))
+        self.detail_label.setFont(QFont("Segoe UI", 11))
+        self.detail_label.setWordWrap(True)
+        self.detail_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         mid.addWidget(self.detail_label)
         header.addLayout(mid, 1)
 
         right = QVBoxLayout()
         self.source_label = QLabel(self.source.label)
+        self.source_label.setWordWrap(True)
+        self.source_label.setMaximumWidth(390)
         self.source_label.setStyleSheet("color: #94a3b8;")
         right.addWidget(self.source_label, alignment=Qt.AlignRight)
-        analyzer_label = QLabel(f"Analyzer: {self.analyzer.name}")
-        analyzer_label.setStyleSheet("color: #94a3b8;")
-        right.addWidget(analyzer_label, alignment=Qt.AlignRight)
+        self.analyzer_label = QLabel(f"Analyzer: {self.analyzer.name}")
+        self.analyzer_label.setWordWrap(True)
+        self.analyzer_label.setMaximumWidth(390)
+        self.analyzer_label.setStyleSheet("color: #94a3b8;")
+        right.addWidget(self.analyzer_label, alignment=Qt.AlignRight)
         self.meter = QProgressBar()
         self.meter.setRange(0, 60)
         self.meter.setTextVisible(False)
@@ -285,17 +423,136 @@ class MainWindow(QMainWindow):
                           "sheet music with notation over tab (.pdf)")
         export.setStyleSheet("QPushButton { background: #1f2937; border: 1px solid #334155; padding: 4px 12px; }")
         export.clicked.connect(self._export_tab)
-        right.addWidget(export, alignment=Qt.AlignRight)
+        self.export_button = export
         self.mode_box = QComboBox()
         self.mode_box.setToolTip("Chords or Picking skips the note-or-chord guess when you know what you are playing")
         self.mode_box.setStyleSheet("QComboBox { background: #1f2937; border: 1px solid #334155; padding: 3px 8px; }")
         for key, text in MODES.items():
             self.mode_box.addItem(text, key)
         self.mode_box.setCurrentIndex(list(MODES).index(self.analyzer.mode))
+        if getattr(self.analyzer, "picking_only", False):
+            self.mode_box.setEnabled(False)
+            self.mode_box.setToolTip("This analyzer supports Picking only.")
         self.mode_box.currentIndexChanged.connect(self._set_mode)
-        right.addWidget(self.mode_box, alignment=Qt.AlignRight)
         header.addLayout(right)
         return header
+
+    def _build_controls(self):
+        row = QHBoxLayout()
+        self.follow = QPushButton("Follow latest [F]")
+        self.follow.setCheckable(True)
+        self.follow.setChecked(True)
+        self.follow.setToolTip("Hold scrolling to inspect history; analysis continues. Live: Space also toggles follow.")
+        self.follow.toggled.connect(self._follow_changed)
+        row.addWidget(self.follow)
+        row.addWidget(QLabel("Window"))
+        self.time_window = QComboBox()
+        for seconds in (4, 8, 16, 30, 60):
+            self.time_window.addItem(f"{seconds} s", seconds)
+        self.time_window.setCurrentIndex(1)
+        self.time_window.currentIndexChanged.connect(self._window_changed)
+        row.addWidget(self.time_window)
+        self.view_button = QPushButton("Views ▾")
+        self.view_menu = QMenu(self)
+        self.pane_actions = []
+        self.view_button.setMenu(self.view_menu)
+        row.addWidget(self.view_button)
+        reset = QPushButton("Reset layout")
+        reset.clicked.connect(self._reset_layout)
+        row.addWidget(reset)
+        row.addStretch()
+        row.addWidget(self.mode_box)
+        row.addWidget(self.export_button)
+        help_button = QPushButton("Shortcuts [F1]")
+        help_button.clicked.connect(self._shortcut_help)
+        row.addWidget(help_button)
+        return row
+
+    def _reset_layout(self):
+        if not self.pane_actions:
+            for title, widget in (("Fretboard", self.fretboard), ("Tab", self.tab_split),
+                                  ("Diagnostics", self.diagnostics), ("Sheet music", self.sheet)):
+                if widget is None:
+                    continue
+                action = self.view_menu.addAction(title)
+                action.setCheckable(True)
+                action.toggled.connect(widget.setVisible)
+                self.pane_actions.append(action)
+        for action in self.pane_actions:
+            action.setChecked(True)
+        self.workspace.setSizes([270, 210, 170])
+        self.follow.setChecked(True)
+
+    def _shortcut(self, key, callback, plain=True):
+        shortcut = QShortcut(QKeySequence(key), self)
+        shortcut.setContext(Qt.WindowShortcut)
+        shortcut.activated.connect(callback)
+        if plain:
+            self._plain_shortcuts.append(shortcut)
+        return shortcut
+
+    def _shortcut_focus(self, _old=None, current=None):
+        typing = isinstance(current, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox, QComboBox))
+        for shortcut in self._plain_shortcuts:
+            shortcut.setEnabled(not typing)
+
+    def _space_action(self):
+        self.follow.setChecked(not self.follow.isChecked())
+
+    def _shortcut_help(self):
+        QMessageBox.information(self, "Live analyzer shortcuts",
+            "Space / F — follow latest or hold scrolling (analysis continues)\n"
+            "Ctrl+1 / 2 / 3 — show or hide fretboard / tab / diagnostics\n"
+            "Ctrl+E — export all detected notes\n"
+            "Drag or scroll on the tab/activity view to inspect history.\n"
+            "Click a detected-pluck row to inspect its time.\n"
+            "Activity history: 120 s. Detected list: latest 1,000; exports keep all notes.")
+
+    def _follow_changed(self, enabled):
+        self.follow.setText("Follow latest [F]" if enabled else "Scroll held [F]")
+        if enabled and self.hist_t:
+            self._window_changed()
+
+    def _window_changed(self, *_):
+        right = self.hist_t[-1] if self.follow.isChecked() and self.hist_t else self.tab_plot.viewRange()[0][1]
+        self.timeline.setXRange(right - self.time_window.currentData(), right, padding=0)
+
+    def _inspect_detection(self, row, _column=0):
+        item = self.detected.item(row, 0)
+        if item is not None:
+            self._inspect_time(item.data(Qt.UserRole)[1])
+
+    def _inspect_time(self, seconds):
+        self.follow.setChecked(False)
+        width = self.time_window.currentData()
+        self.timeline.setXRange(seconds - width * .3, seconds + width * .7, padding=0)
+        self._update_tab(seconds)
+
+    def _update_detections(self):
+        notes = self.analyzer.tab.notes[-1000:]
+        signature = tuple((n.id, n.version, n.time) for n in notes)
+        if signature == self._detection_signature:
+            return
+        self._detection_signature = signature
+        selected = self.detected.item(self.detected.currentRow(), 0)
+        selected_id = selected.data(Qt.UserRole)[0] if selected else None
+        self.detected.setRowCount(len(notes))
+        for row, note in enumerate(notes):
+            positions = sorted(note.frets.items(), reverse=True)
+            texts = (f"{note.time:.3f}", ", ".join(note_name(OPEN_MIDI[i] + f) for i, f in positions),
+                     ", ".join(str(string_number(i)) for i, _ in positions),
+                     ", ".join(str(f) for _, f in positions))
+            for column, text in enumerate(texts):
+                item = QTableWidgetItem(text)
+                item.setForeground(QColor(TAB_REVISED_COLOR if note.version else TAB_COLOR))
+                if column == 0:
+                    item.setData(Qt.UserRole, (note.id, note.time))
+                self.detected.setItem(row, column, item)
+            if note.id == selected_id:
+                self.detected.selectRow(row)
+        if self.follow.isChecked():
+            self.detected.scrollToBottom()
+        self.diagnostics.setTabText(0, f"Detected plucks · {len(self.analyzer.tab.notes)}")
 
     def _set_mode(self, _index):
         self.analyzer.mode = self.mode_box.currentData()
@@ -303,7 +560,8 @@ class MainWindow(QMainWindow):
 
     def _build_timeline(self):
         tl = self.timeline = pg.PlotWidget()
-        tl.setMouseEnabled(False, False)
+        tl.setBackground('#000000')
+        tl.setMouseEnabled(True, False)
         tl.hideButtons()
         tl.setYRange(-0.05, 6.05, padding=0)
         tl.getAxis("left").setTicks([[(i + 0.4, f"{string_number(i)} {OPEN_NAMES[i]}") for i in range(6)]])
@@ -316,26 +574,31 @@ class MainWindow(QMainWindow):
         for i in range(6):
             fill = QColor(STRING_COLORS[i])
             fill.setAlpha(70)
-            self.curves.append(tl.plot(pen=pg.mkPen(STRING_COLORS[i], width=1.5), fillLevel=i, brush=fill))
+            curve = tl.plot(pen=pg.mkPen(STRING_COLORS[i], width=1.5), fillLevel=i, brush=fill)
+            curve.setDownsampling(auto=True, method='peak')
+            curve.setClipToView(True)
+            self.curves.append(curve)
         return tl
 
     def _build_tab(self):
         tab = self.tab_plot = pg.PlotWidget()
-        tab.setMouseEnabled(False, False)
+        tab.setMouseEnabled(True, False)
         tab.hideButtons()
         tab.setXLink(self.timeline)
         tab.setYRange(-0.6, 5.6, padding=0)
         tab.getAxis("left").setTicks([[(i, OPEN_NAMES[i]) for i in range(6)]])
         tab.getAxis("left").setWidth(AXIS_W)
         tab.getAxis("bottom").setStyle(showValues=False)
-        tab.setTitle("Tab (high e on top; blue = moved by the model or fingering after it first appeared)",
+        tab.setTitle("Detected tab · high e on top · blue = revised",
                      color="#94a3b8", size="10pt")
+        tab.setToolTip("Blue notes have been revised by the model or fingering logic since their first appearance.")
         for i in range(6):
             tab.addItem(pg.InfiniteLine(pos=i, angle=0, pen=pg.mkPen("#475569")))
         return tab
 
     def _build_spectrum(self):
         sp = pg.PlotWidget()
+        sp.setBackground('#000000')
         sp.setMouseEnabled(False, False)
         sp.hideButtons()
         sp.setLogMode(x=True, y=False)
@@ -367,16 +630,21 @@ class MainWindow(QMainWindow):
     def _tick(self):
         frame = self.analyzer.process(self.source.ring)
         now = frame.time
-        self.fretboard.set_state(frame.strings, now)
+        self.fretboard.set_state(frame.strings, now, frame.events)
         self.meter.setValue(int(np.clip(frame.input_db + 60.0, 0, 60)))
 
-        self.hist_t.append(now)
-        self.hist_lv.append([i + 0.8 * _norm_level(s.level_db) if s.active else i for i, s in enumerate(frame.strings)])
+        if not self.hist_t or now > self.hist_t[-1]:
+            self.hist_t.append(now)
+            self.hist_lv.append([i + 0.8 * _norm_level(s.level_db) if s.active else i for i, s in enumerate(frame.strings)])
+        while self.hist_t and self.hist_t[0] < now - HISTORY_S:
+            self.hist_t.popleft()
+            self.hist_lv.popleft()
         t = np.fromiter(self.hist_t, float)
         levels = np.array(self.hist_lv)
         for i, curve in enumerate(self.curves):
             curve.setData(t, levels[:, i])
-        self.timeline.setXRange(now - TIMELINE_S, now, padding=0)
+        if self.follow.isChecked():
+            self.timeline.setXRange(now - self.time_window.currentData(), now, padding=0)
 
         self.spec_curve.setData(frame.freqs, frame.spectrum_db)
         for s, line in zip(frame.strings, self.f0_lines):
@@ -392,16 +660,21 @@ class MainWindow(QMainWindow):
         for ev in frame.events:
             self._handle_event(ev, now)
 
-        for sid in [k for k, (_, t0) in self.strike_items.items() if t0 < now - TIMELINE_S - 1]:
+        for sid in [k for k, (_, t0) in self.strike_items.items() if t0 < now - HISTORY_S - 1]:
             self.timeline.removeItem(self.strike_items.pop(sid)[0])
         self._update_tab(now)
-        self._update_sheet()
+        self._update_detections()
+        if self.sheet:
+            self._update_sheet()
 
     def _update_tab(self, now):
-        oldest = now - TIMELINE_S - 1
+        left, right = self.tab_plot.viewRange()[0]
+        oldest = left - 1
         for note in reversed(self.analyzer.tab.notes):
             if note.time < oldest:
                 break
+            if note.time > right + 1:
+                continue
             shown = self.tab_items.get(note.id)
             if shown and shown[1] == note.version:
                 continue
@@ -417,7 +690,8 @@ class MainWindow(QMainWindow):
                 self.tab_plot.addItem(item)
                 items.append(item)
             self.tab_items[note.id] = (items, note.version, note.time)
-        for note_id in [k for k, (_, _, t0) in self.tab_items.items() if t0 < oldest]:
+        visible_ids = {n.id for n in self.analyzer.tab.notes if oldest <= n.time <= right + 1}
+        for note_id in [k for k, (_, _, t0) in self.tab_items.items() if k not in visible_ids]:
             for item in self.tab_items.pop(note_id)[0]:
                 self.tab_plot.removeItem(item)
 
@@ -495,8 +769,9 @@ class MainWindow(QMainWindow):
             self.log.takeItem(self.log.count() - 1)
 
     def closeEvent(self, event):
+        QApplication.instance().focusChanged.disconnect(self._shortcut_focus)
         self.timer.stop()
         self.source.stop()
-        if self.sheet_pool:
+        if self.sheet_pool and self.sheet:
             self.sheet_pool.shutdown(wait=False, cancel_futures=True)
         super().closeEvent(event)

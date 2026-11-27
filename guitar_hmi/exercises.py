@@ -1,8 +1,9 @@
-"""Let-ring exercises: known note sequences for scoring notes plucked over strings that still ring.
+"""Known sequences for scoring: let-ring single notes, and first-position chord progressions.
 
-Each note is (string number, fret) with string 1 = high E, the same convention as labels.csv.
+Picking notes are (string number, fret) with string 1 = high E, the same convention as labels.csv.
+Chord exercises are library names; shapes come from VOICINGS (index 0 = low E).
 """
-from .guitar import OPEN_MIDI
+from .guitar import OPEN_MIDI, VOICINGS, tab_string
 
 EXERCISES = {
     "open_strings": (
@@ -23,6 +24,22 @@ EXERCISES = {
     ),
 }
 
+# First-position shapes for live Chords mode. One down-strum each, about one per second.
+CHORD_EXERCISES = {
+    "cowboy": (
+        "C G Am F, one down-strum each, about one per second, let the previous chord ring",
+        ["C", "G", "Am", "F"],
+    ),
+    "folk": (
+        "G D Em C, one down-strum each, about one per second, let the previous chord ring",
+        ["G", "D", "Em", "C"],
+    ),
+    "walk": (
+        "C D Em E F G A Am, one down-strum of each, about one per second",
+        ["C", "D", "Em", "E", "F", "G", "A", "Am"],
+    ),
+}
+
 
 def midi_of(string, fret):
     return OPEN_MIDI[6 - string] + fret
@@ -35,3 +52,17 @@ def ascii_tab(notes):
         for s in lines:
             lines[s] += (str(fret) if s == string else "-" * len(str(fret))) + "--"
     return "\n".join(lines[s] + "|" for s in range(1, 7))
+
+
+def chord_shape(name):
+    """{string index 0 = low E: fret} for a library voicing."""
+    return {i: f for i, f in enumerate(VOICINGS[name]) if f is not None}
+
+
+def chord_shapes(names):
+    return [chord_shape(n) for n in names]
+
+
+def ascii_chords(names):
+    """One line per chord: name and x32010-style shape."""
+    return "\n".join(f"{name:4} {tab_string(chord_shape(name))}" for name in names)

@@ -3,7 +3,7 @@
     python Training\\Training.py                        cross-validate, holding out one guitar at a time
     python Training\\Training.py --test                 train on every development guitar, score hf_deb once
     python Training\\Training.py --val-sessions hf_ele  one custom holdout
-    python Training\\Training.py --save                 train on every clip and save the model for the monitor
+    python Training\\Training.py --save                 train on development clips and save the model
 
 Only clips at or below --max-fret (default 5, first position) are used, and the model hears the
 first 250 ms after the pluck, so the monitor can name the string that soon. The electric Hugging
@@ -13,8 +13,12 @@ Labels use the CSV's numbering: string 1 = high E ... 6 = low E, fret 0 = open. 
 Face source is one guitar group and all piezo sessions are another. hf_deb, the only
 recordings by a second player, is the reserved test guitar: it is never trained on, and only
 --test scores it. Every score is from the final epoch, so no result is picked by peeking.
+Exercise take 3 is excluded from training by default. --save writes an epoch checkpoint
+alongside the inference model; --resume restores it with the same options and total epochs.
 """
 import argparse
+import math
+import shutil
 import statistics
 import time
 from pathlib import Path
@@ -23,7 +27,8 @@ import torch
 from torch import nn
 
 from augment import augment, spec_augment
-from data import MAX_FRET, ROOT, TEST_GROUP, load_clips, load_rows, midi_of, split_by_groups, take_half
+from data import (MAX_FRET, ROOT, TEST_GROUP, development_rows, load_clips, load_rows,
+                  midi_of, split_by_groups, take_half, training_manifest)
 from features import (FEATURE_S, N_HARMONIC_FEATURES, harmonic_stats, log_filterbank, spectrogram,
                       standardized_harmonics)
 from model import Fretboard, NoteNet
@@ -34,7 +39,9 @@ EVAL_BATCH = 64
 DEFAULT_MODEL = ROOT / "models" / "string_model.pt"
 
 
-def train_fold(rows, clips, bank, args, seed):
+def train_fold(rows, clips, bank, args, seed, checkpoint=None, resume=None):
+    if not rows or args.epochs < 1 or args.batch_size < 1:
+        raise ValueError("Training needs at least one clip, one epoch, and a positive batch size")
     torch.manual_seed(seed)
     board = Fretboard({(r["string"], r["fret"]) for r in rows})
     x = clips[[r["idx"] for r in rows]]
@@ -46,13 +53,31 @@ def train_fold(rows, clips, bank, args, seed):
     model = NoteNet(bank.shape[0], len(board.pitches), N_HARMONIC_FEATURES if args.harmonics else 0)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-2)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=max(1, args.epochs * (len(rows) // args.batch_size)))
+        optimizer, T_max=args.epochs * math.ceil(len(rows) / args.batch_size))
     loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
 
+    manifest = training_manifest(rows) if checkpoint or resume else None
+    config = {k: getattr(args, k) for k in ("epochs", "batch_size", "lr", "augment", "harmonics")}
+    config.update(seed=seed, feature_s=FEATURE_S, n_bands=bank.shape[0])
+    start_epoch = 0
+    if resume:
+        saved = torch.load(resume, weights_only=True)
+        if "optimizer_state" not in saved:
+            raise ValueError("This is an inference model, not a resumable training checkpoint")
+        if saved["training_config"] != config or saved["training_manifest"] != manifest:
+            raise ValueError("Resume needs the same training clips, settings, seed, and total --epochs")
+        model.load_state_dict(saved["state_dict"])
+        optimizer.load_state_dict(saved["optimizer_state"])
+        schedule.load_state_dict(saved["scheduler_state"])
+        stats = ((saved["harmonic_mean"], saved["harmonic_std"])
+                 if saved["harmonic_mean"] is not None else None)
+        start_epoch = saved["epoch"]
+        torch.set_rng_state(saved["rng_state"])
+
     model.train()
-    for _ in range(args.epochs):
+    for epoch in range(start_epoch, args.epochs):
         order = torch.randperm(len(rows))
-        for i in range(0, len(rows) - args.batch_size + 1, args.batch_size):
+        for i in range(0, len(rows), args.batch_size):
             b = order[i:i + args.batch_size]
             audio = augment(x[b]) if args.augment else x[b]
             spec = spectrogram(audio, bank)
@@ -66,6 +91,13 @@ def train_fold(rows, clips, bank, args, seed):
             loss.backward()
             optimizer.step()
             schedule.step()
+        if checkpoint:
+            payload = model_payload(model, board, stats, bank)
+            payload.update(epoch=epoch + 1, optimizer_state=optimizer.state_dict(),
+                           scheduler_state=schedule.state_dict(), rng_state=torch.get_rng_state(),
+                           training_config=config, training_manifest=manifest)
+            atomic_save(payload, checkpoint)
+        print(f"Epoch {epoch + 1}/{args.epochs} complete", flush=True)
     return model, board, stats
 
 
@@ -83,16 +115,34 @@ def predict(model, board, stats, clips, bank):
     return predicted
 
 
-def save_model(path, model, board, stats, bank):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({
+def model_payload(model, board, stats, bank):
+    return {
         "state_dict": model.state_dict(),
         "positions": [list(p) for p in board.positions],
         "harmonic_mean": stats[0] if stats else None,
         "harmonic_std": stats[1] if stats else None,
         "n_bands": bank.shape[0],
         "feature_s": FEATURE_S,
-    }, path)
+    }
+
+
+def atomic_save(payload, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def save_model(path, model, board, stats, bank, rows=None):
+    payload = model_payload(model, board, stats, bank)
+    if rows is not None:
+        payload["training_manifest"] = training_manifest(rows)
+    path = Path(path)
+    if path.exists():
+        backup = path.with_name(path.name + f".{time.time_ns()}.bak")
+        shutil.copy2(path, backup)
+    atomic_save(payload, path)
 
 
 def score(rows, predicted):
@@ -152,9 +202,19 @@ def main():
     ap.add_argument("--include-electric", action="store_true", help="also train on the electric HF guitars")
     ap.add_argument("--exclude-half", type=int, choices=[0, 1],
                     help="leave out this half of the own-guitar takes (score it with eval_exercises.py --half)")
+    ap.add_argument("--holdout-takes", type=int, nargs="*", default=[3],
+                    help="exercise takes excluded from training (default: 3; empty list uses all takes)")
+    ap.add_argument("--checkpoint", type=Path, help="epoch checkpoint path; requires --save")
+    ap.add_argument("--resume", type=Path, help="resume an epoch checkpoint with the same settings; requires --save")
     ap.add_argument("--save", type=Path, nargs="?", const=DEFAULT_MODEL,
-                    help=f"train one model on every clip (seed = first of --seeds) and save it (default {DEFAULT_MODEL})")
+                    help=f"train on development clips (seed = first of --seeds) and save (default {DEFAULT_MODEL})")
     args = ap.parse_args()
+    if (args.checkpoint or args.resume) and not args.save:
+        ap.error("--checkpoint and --resume require --save")
+    if args.epochs < 1 or args.batch_size < 1:
+        ap.error("--epochs and --batch-size must be positive")
+    if args.save and args.test:
+        ap.error("--save and --test are separate operations")
 
     rows = [r for d in args.dataset for r in load_rows(d, args.max_fret, args.include_electric)]
     if args.exclude_half is not None:
@@ -167,8 +227,12 @@ def main():
     if args.save:
         started = time.perf_counter()
         train = split_by_groups(rows, set(args.val_sessions))[0] if args.val_sessions else rows
-        model, board, stats = train_fold(train, clips, bank, args, args.seeds[0])
-        save_model(args.save, model, board, stats, bank)
+        train = development_rows(train, args.holdout_takes)
+        checkpoint = args.checkpoint or args.save.with_suffix(".checkpoint.pt")
+        if checkpoint.resolve() == args.save.resolve():
+            ap.error("--checkpoint must be different from --save")
+        model, board, stats = train_fold(train, clips, bank, args, args.seeds[0], checkpoint, args.resume)
+        save_model(args.save, model, board, stats, bank, train)
         held_out = f", without {', '.join(args.val_sessions)}" if args.val_sessions else ""
         print(f"Trained on {len(train)} of {len(rows)} clips{held_out} ({len(board.positions)} string/fret "
               f"positions) in {time.perf_counter() - started:.0f} s; saved {args.save}")
@@ -190,6 +254,7 @@ def main():
     confusion = torch.zeros(6, 6, dtype=torch.long)
     for seed in args.seeds:
         for fold, (train, val) in folds.items():
+            train = development_rows(train, args.holdout_takes)
             started = time.perf_counter()
             model, board, stats = train_fold(train, clips, bank, args, seed)
             seen = set(board.positions)

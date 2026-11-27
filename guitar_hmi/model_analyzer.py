@@ -104,19 +104,21 @@ class ModelAnalyzer(DspAnalyzer):
         return frame
 
     def _analyze_onset(self, ring, onset):
-        ev = super()._analyze_onset(ring, onset)
-        if ev is None:
-            return ev
-        note = self.tab.notes[-1]
-        index, fret = next(iter(ev.frets.items()))
-        midi = OPEN_MIDI[index] + fret
-        if ev.kind == "note" and fret <= self.predictor.max_fret and midi in self.predictor.board.pitch_ids:
-            self._waiting.append((onset + self.post, onset, note.id, midi))
-        elif ev.kind == "chord" and self.chords:
-            self._waiting.append((onset + self.post, onset, note.id, None))
-        else:
-            self._revise(self.fingering.add_fixed(note.id, note.time, note.frets), None)
-        return ev
+        n_before = len(self.tab.notes)
+        events = super()._analyze_onset(ring, onset)
+        new_notes = self.tab.notes[n_before:]
+        t0 = new_notes[0].time if new_notes else 0.0
+        for ev, note in zip(events, new_notes):
+            index, fret = next(iter(ev.frets.items()))
+            midi = OPEN_MIDI[index] + fret
+            onset_i = onset + int(round((note.time - t0) * self.sr))
+            if ev.kind == "note" and fret <= self.predictor.max_fret and midi in self.predictor.board.pitch_ids:
+                self._waiting.append((onset_i + self.post, onset_i, note.id, midi))
+            elif ev.kind == "chord" and self.chords:
+                self._waiting.append((onset + self.post, onset, note.id, None))
+            else:
+                self._revise(self.fingering.add_fixed(note.id, note.time, note.frets), None)
+        return events
 
     # ------------------------------------------------------------ single notes
     def _apply_model(self, ring, onset, note_id, midi):

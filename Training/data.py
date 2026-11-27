@@ -1,5 +1,6 @@
 """Labeled clips: reading labels.csv, grouping by guitar, splitting, and loading audio."""
 import csv
+import hashlib
 import zlib
 from pathlib import Path
 
@@ -47,6 +48,22 @@ def split_by_groups(rows, held_out):
     train = [r for r in rows if r["group"] not in held_out and r["session"] not in held_out]
     val = [r for r in rows if r["group"] in held_out or r["session"] in held_out]
     return train, val
+
+
+def training_manifest(rows):
+    """Persist exact input identities, including the source take for exercise clips."""
+    return [{"file": str(r["path"].resolve()),
+             "sha256": hashlib.sha256(r["path"].read_bytes()).hexdigest(),
+             "string": r["string"], "fret": r["fret"], "onset_s": r["onset_s"],
+             "session": r["session"], "exercise": r.get("exercise", ""),
+             "take": r.get("take", "")} for r in rows]
+
+
+def development_rows(rows, holdout_takes):
+    """Keep the reserved guitar and selected exercise takes out of model training."""
+    held = {str(t) for t in holdout_takes}
+    return [r for r in rows if r["group"] != TEST_GROUP
+            and not (r.get("exercise") and str(r.get("take", "")) in held)]
 
 
 def load_audio(row, n_samples=STORE_SAMPLES):

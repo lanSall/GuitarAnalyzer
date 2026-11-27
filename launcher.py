@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from guitar_hmi.ui import STYLE
+from guitar_hmi.analyzer_options import ANALYZERS, PICKING_ANALYZERS, RETIRED_ANALYZERS
 
 ROOT = Path(__file__).resolve().parent
 DATASET = ROOT / "dataset"
@@ -74,8 +75,10 @@ class Launcher(QMainWindow):
 
     # ----------------------------------------------------------------- layout
     def _build_input(self):
-        box = QGroupBox("Audio input (used by the live monitor and the recorder)")
-        row = QHBoxLayout(box)
+        box = QGroupBox("Audio input (used by the live monitor, tuner, and the recorder)")
+        layout = QVBoxLayout(box)
+        row = QHBoxLayout()
+        layout.addLayout(row)
         self.device = QComboBox()
         self.device.setMinimumWidth(420)
         row.addWidget(QLabel("Device"))
@@ -94,31 +97,54 @@ class Launcher(QMainWindow):
         self.asio.setChecked(self.settings.value("asio", "false") == "true")
         self.asio.toggled.connect(self.refresh_devices)
         row.addWidget(self.asio)
-        self.use_model = QCheckBox("Trained models")
-        self.use_model.setToolTip("Monitors let the models trained by Training\\Training.py --save and "
-                                  "Training\\train_chords.py --save pick strings for notes and chord shapes, "
-                                  f"about 250 ms after the pluck ({MODEL.relative_to(ROOT)}).")
-        self.use_model.setChecked(self.settings.value("use_model", "false") == "true")
-        row.addWidget(self.use_model)
+        self.model_choice = QComboBox()
+        for key, text in ANALYZERS.items():
+            self.model_choice.addItem(text, key)
+        previous = ("trained" if self.settings.value("use_model", "false") == "true" else "dsp") if self.settings.contains("use_model") else "cnn_plucks_v4"
+        selected = self.settings.value("analyzer", previous)
+        selected = RETIRED_ANALYZERS.get(selected, selected)
+        self.model_choice.setCurrentIndex(max(0, self.model_choice.findData(selected)))
+        self.model_choice.setToolTip("Main v4 is recommended for single-note Picking, with 250 ms of post-attack audio. "
+                                       "The original trained model remains available as a benchmark and for chords. "
+                                       "Other experimental choices remain available for comparison.")
         self.mode = QComboBox()
         for key, text in (("auto", "Auto"), ("chords", "Chords"), ("picking", "Picking")):
             self.mode.addItem(text, key)
         self.mode.setToolTip("Monitor mode: Chords treats every pluck as a strum, Picking as one note, "
                              "Auto decides from how many pitches it hears. Can be changed in the monitor too.")
         self.mode.setCurrentIndex(max(self.mode.findData(self.settings.value("mode", "auto")), 0))
+        self._regular_mode = self.mode.currentData()
         row.addWidget(QLabel("Mode"))
         row.addWidget(self.mode)
+        model_row = QHBoxLayout()
+        model_row.addWidget(QLabel("Model"))
+        model_row.addWidget(self.model_choice, 1)
+        # Put model selection on its own row so device names remain readable.
+        layout.addLayout(model_row)
+        self.model_choice.currentIndexChanged.connect(self._sync_model_mode)
+        self._sync_model_mode()
         return box
+
+    def _sync_model_mode(self):
+        experimental = self.model_choice.currentData() in PICKING_ANALYZERS
+        if experimental and self.mode.isEnabled():
+            self._regular_mode = self.mode.currentData()
+            self.mode.setCurrentIndex(self.mode.findData("picking"))
+        elif not experimental and not self.mode.isEnabled():
+            self.mode.setCurrentIndex(self.mode.findData(self._regular_mode))
+        self.mode.setEnabled(not experimental)
+        self.settings.setValue("analyzer", self.model_choice.currentData())
 
     def _build_tools(self):
         box = QGroupBox("Tools")
         grid = QGridLayout(box)
         tools = [
             ("Live monitor", "See every string in real time from your guitar", self.live_monitor),
+            ("Review / record audio", "Open or record audio, replay through the model, and save WAV + test notes", self.review),
+            ("Tuner", "Chromatic cents needle; play one string (close the live monitor first)", self.tuner),
             ("Simulator monitor", "Same display, driven by a simulated guitar (no hardware needed)", self.sim_monitor),
-            ("Record training data", "Prompted sessions that save labeled clips to the dataset", self.record_live),
+            ("Record training data", "Notes, chords, mistakes, let-ring, soft/fast validation and repeated notes", self.record_live),
             ("Try the recorder with the simulator", "A simulated player follows the prompts", self.record_sim),
-            ("Play a recording…", "Run the monitor on a WAV file (e.g. a saved session)", self.play_file),
             ("Accuracy benchmark", "Score the analyzer against simulated ground truth", self.benchmark),
             ("Open dataset folder", "Clips, labels.csv and full session recordings", self.open_dataset),
             ("Create desktop shortcut", "Start Guitar Analyzer from your desktop", self.create_shortcut),
@@ -187,25 +213,37 @@ class Launcher(QMainWindow):
 
     # ------------------------------------------------------------------ tools
     def _model_args(self):
-        self.settings.setValue("use_model", "true" if self.use_model.isChecked() else "false")
-        self.settings.setValue("mode", self.mode.currentData())
-        mode = ["--mode", self.mode.currentData()]
-        if not self.use_model.isChecked():
-            return mode
-        if not MODEL.exists():
-            self._write(f"No trained model at {MODEL}; run: python Training\\Training.py --save. "
-                        "Using the DSP analyzer.")
-            return mode
-        return ["--model", str(MODEL)] + mode
+        kind = self.model_choice.currentData()
+        self.settings.setValue("analyzer", kind)
+        self.settings.setValue("mode", self._regular_mode if kind in PICKING_ANALYZERS
+                               else self.mode.currentData())
+        mode = "picking" if kind in PICKING_ANALYZERS else self.mode.currentData()
+        return ["--analyzer", kind, "--mode", mode]
 
     def live_monitor(self):
         self._run("Live monitor", "run_hmi.py", self._input_args() + self._model_args())
+
+    def review(self):
+        args = self._input_args()
+        if args[:2] == ["--source", "live"]:
+            args = args[2:]
+        self._run("Review / record audio", "run_review.py", args + self._model_args())
+
+    def tuner(self):
+        args = self._input_args()
+        if args[:2] == ["--source", "live"]:
+            args = args[2:]
+        self._run("Tuner", "run_tuner.py", args)
 
     def sim_monitor(self):
         self._run("Simulator monitor", "run_hmi.py", ["--source", "sim"] + self._model_args())
 
     def record_live(self):
         self._run("Recorder", "run_recorder.py", self._input_args() + ["--out", str(DATASET)])
+
+    def record_chords(self):
+        self._run("Recorder — chord exercises", "run_recorder.py",
+                  self._input_args() + ["--out", str(DATASET), "--regimen", "chords"])
 
     def record_sim(self):
         self._run("Recorder (sim)", "run_recorder.py", ["--source", "sim", "--out", str(ROOT / "dataset_sim")])
@@ -214,7 +252,8 @@ class Launcher(QMainWindow):
         start = str(DATASET / "sessions") if (DATASET / "sessions").exists() else str(ROOT)
         path, _ = QFileDialog.getOpenFileName(self, "Choose a recording", start, "Audio (*.wav *.flac)")
         if path:
-            self._run("File monitor", "run_hmi.py", ["--source", "file", "--file", path] + self._model_args())
+            args = self._input_args()[2:]
+            self._run("Review / record audio", "run_review.py", args + ["--file", path] + self._model_args())
 
     def benchmark(self):
         self._run("Benchmark", "sim_benchmark.py", ["--events", "100"])

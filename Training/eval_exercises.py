@@ -157,6 +157,28 @@ def make_analyzer(kind, sr, model):
     return analyzer
 
 
+def check_training_overlap(model_path, take_names, allow_overlap=False):
+    """Prevent known source-take leakage; old models remain usable as regression checks."""
+    import torch
+
+    saved = torch.load(model_path, weights_only=True)
+    manifest = saved.get("training_manifest")
+    if manifest is None:
+        print("WARNING: model has no training provenance. This is an unverified regression score, "
+              "not a confirmed held-out result.")
+        return
+    trained = {f"{r['session'].removeprefix('ring_')}/{r['exercise']}_t{r['take']}"
+               for r in manifest if r.get("exercise") and r.get("take")}
+    overlap = sorted(trained & set(take_names))
+    if overlap:
+        message = "Evaluation takes were used in training: " + ", ".join(overlap)
+        if not allow_overlap:
+            raise ValueError(message + ". Use --allow-training-overlap only for a regression check.")
+        print("WARNING: " + message + ". This score is not held out.")
+    else:
+        print("No source-take overlap found in the model's training manifest.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Score notes plucked over ringing strings")
     ap.add_argument("--dir", default=str(ROOT / "dataset" / "exercises"), help="recorded exercises")
@@ -170,12 +192,19 @@ def main():
     ap.add_argument("--analyzer", choices=["model", "dsp"], default="model")
     ap.add_argument("--model", default=str(ROOT / "models" / "string_model.pt"))
     ap.add_argument("--verbose", action="store_true", help="print every take's mistakes")
+    ap.add_argument("--allow-training-overlap", action="store_true",
+                    help="allow known training takes for a regression check, not held-out accuracy")
     args = ap.parse_args()
 
     takes = (synthetic_takes(args.synthetic, args.seed, args.sessions, args.half) if args.synthetic
              else recorded_takes(args.dir, args.takes))
     if not takes:
         sys.exit(f"No exercises in {args.dir}; record some with record_exercise.py or use --synthetic N")
+    if args.analyzer == "model" and not args.synthetic:
+        try:
+            check_training_overlap(args.model, [t[0] for t in takes], args.allow_training_overlap)
+        except ValueError as exc:
+            ap.error(str(exc))
 
     stats = {c: Counter() for c in CONTEXTS}
     extra = 0

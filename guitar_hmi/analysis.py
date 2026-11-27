@@ -34,8 +34,18 @@ from .tab import TabSession
 ONSET_RISE_DB = 9.0
 ONSET_FLOOR_DB = -68.0
 REFRACTORY_S = 0.07
+PICKING_REFRACTORY_S = 0.045  # picking analysis windows may overlap; chords keep the longer lock
+FAST_PICK_S = 0.025  # extra pitches in one window are tabbed this far apart
+FAST_PICK_REL_RISE = 0.75  # extra pitches need this fraction of the main note's dB rise
+FAST_PICK_MAX_FRET = 5  # extras are first-position only; high-fret guesses are leakage
+FAST_PICK_MAX_NOTES = 2  # 3+ pitches in one window is ringing soup, not a 20–30 ms pair
 ANALYSIS_WINDOW_S = 0.1
 PRE_ONSET_S = 0.005
+# Chords mode: flux hits this close to the first attack of a swipe are one strum.
+# Must be longer than the detector refractory (~95 ms, the analysis window) or a
+# second hit never sits in _pending at the same time. 150 ms still will not merge
+# two chords played about a second apart.
+STRUM_GROUP_S = 0.15
 # A note must get louder at the pluck. The live 82 Hz drone otherwise looks like
 # a permanent open low E, and its harmonics hide B and high E.
 RESTRIKE_RISE_DB = 6.0
@@ -406,26 +416,57 @@ class DspAnalyzer:
         self.pre_len = int(PRE_ONSET_S * sr)
         self.seg_bank = _HarmonicBank(sr, _pow2(self.seg_len) * 4, self.seg_len)
         self.display_mask = (self.track_bank.freqs >= 40.0) & (self.track_bank.freqs <= 5000.0)
-        # Strums arriving before the first strike's analysis window closes are merged into it.
         detector = FluxOnsetDetector if USE_FLUX_ONSETS else OnsetDetector
         self.onsets = detector(sr, refractory_s=max(REFRACTORY_S, ANALYSIS_WINDOW_S - PRE_ONSET_S))
         self._pending = []
         self._strikes = 0
         self.tab = TabSession()
 
+    def _sync_refractory(self):
+        """Picking allows a new onset while the previous 100 ms pitch window is still open.
+        Chords and Auto keep the longer lock so a swipe is not split before grouping."""
+        s = (PICKING_REFRACTORY_S if self.mode == "picking"
+             else max(REFRACTORY_S, ANALYSIS_WINDOW_S - PRE_ONSET_S))
+        self.onsets.refractory = int(s * self.sr)
+
+    def _due_onsets(self, total):
+        """Onsets whose analysis window has closed. Chords mode keeps only the first
+        flux hit of a swipe; later hits within STRUM_GROUP_S are dropped."""
+        if self.mode != "chords":
+            due = sorted(p for p in self._pending if p[0] <= total)
+            self._pending = [p for p in self._pending if p[0] > total]
+            return due
+        group = int(STRUM_GROUP_S * self.sr)
+        # FluxOnsetDetector only emits an onset after LOCATE_LOOKAHEAD_S, so a second
+        # hit 100 ms after the first is not in _pending until then.
+        lag = getattr(self.onsets, "lookahead", 0)
+        due, kept = [], []
+        pending = sorted(self._pending, key=lambda p: p[1])
+        i = 0
+        while i < len(pending):
+            ready, first = pending[i]
+            ready_at = max(ready, first + group + lag)
+            if total < ready_at:
+                kept.extend(pending[i:])
+                break
+            due.append((ready, first))
+            i += 1
+            while i < len(pending) and pending[i][1] - first <= group:
+                i += 1
+        self._pending = kept
+        return due
+
     # ------------------------------------------------------------------ stream
     def process(self, ring):
+        self._sync_refractory()
         total = ring.total
         now = total / self.sr
         events = []
         for onset in self.onsets.scan(ring):
             self._pending.append((onset - self.pre_len + self.seg_len, onset))
 
-        due = sorted(p for p in self._pending if p[0] <= total)
-        self._pending = [p for p in self._pending if p[0] > total]
-        for _, onset in due:
-            ev = self._analyze_onset(ring, onset)
-            if ev:
+        for _, onset in self._due_onsets(total):
+            for ev in self._analyze_onset(ring, onset):
                 ev.detected_at = now
                 events.append(ev)
 
@@ -440,7 +481,7 @@ class DspAnalyzer:
     def _analyze_onset(self, ring, onset):
         seg = ring.get_range(onset - self.pre_len, onset - self.pre_len + self.seg_len)
         if 20.0 * np.log10(np.sqrt(np.mean(seg * seg)) + 1e-9) < SILENCE_DB + 10:
-            return None
+            return []
         mag = _spectrum(seg, self.seg_bank.nfft)
         post = self.seg_bank.peaks(mag)
         pre = self.track_bank.peaks(_spectrum(ring.get_range(onset - self.track_len, onset), self.track_bank.nfft))
@@ -452,12 +493,47 @@ class DspAnalyzer:
             if _level_db(post, m) - _level_db(pre, m) >= RESTRIKE_RISE_DB
         ]
         if not detected:
-            return None
-        if self.mode == "picking":
-            detected = detected[:1]
-
-        frets = self._assign(detected, mag)
+            return []
         onset_s = onset / self.sr
+        if self.mode == "picking":
+            return self._picking_notes(onset_s, detected, post, pre)
+        ev = self._commit_strike(onset_s, self._assign(detected, mag), detected, post)
+        return [ev] if ev else []
+
+    def _picking_notes(self, onset_s, detected, post, pre):
+        """One tab note per new pitch. Notes 20–30 ms apart share a flux onset; extra
+        pitches in that window are staggered so they read as successive picks, not a chord.
+        Ringing leftovers that barely pass RESTRIKE_RISE_DB are dropped."""
+        rises = [_level_db(post, m) - _level_db(pre, m) for m in detected]
+        need = FAST_PICK_REL_RISE * max(rises)
+        cands, used = [], set()
+        for midi, rise in zip(detected, rises):
+            if cands and rise < need:
+                continue
+            frets = self._picking_placement(midi, used)
+            if not frets:
+                continue
+            if cands and next(iter(frets.values())) > FAST_PICK_MAX_FRET:
+                continue
+            used.update(frets)
+            cands.append((midi, frets))
+        if len(cands) > FAST_PICK_MAX_NOTES:
+            cands = cands[:1]
+        return [self._commit_strike(onset_s + k * FAST_PICK_S, frets, [midi], post)
+                for k, (midi, frets) in enumerate(cands)]
+
+    def _picking_placement(self, midi, used):
+        """Lowest-fret place for this pitch on a string that is not already taken this onset."""
+        options = [(s, f) for s, f in positions_for(midi) if s not in used]
+        if not options:
+            return {}
+        options.sort(key=lambda p: (p[1], p[0]))
+        s, f = options[0]
+        return {s: f}
+
+    def _commit_strike(self, onset_s, frets, detected, post):
+        if not frets:
+            return None
         strike_ids = {}
         for i, fret in frets.items():
             s = self.strings[i]

@@ -101,7 +101,7 @@ def harmonic_features(audio, midi):
 def harmonic_stats(clips, midi, batch=64):
     """Mean and standard deviation of the harmonic features over a training set's clips."""
     feats = torch.cat([harmonic_features(c, m) for c, m in zip(clips.split(batch), midi.split(batch))])
-    return feats.mean(dim=0), feats.std(dim=0).clamp(min=1e-3)
+    return feats.mean(dim=0), feats.std(dim=0, unbiased=False).clamp(min=1e-3)
 
 
 def standardized_harmonics(audio, midi, stats):

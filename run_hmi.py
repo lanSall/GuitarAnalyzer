@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--mode", choices=["auto", "chords", "picking"], default="auto",
                     help="chords: every pluck is a strum; picking: every pluck is one note; "
                          "auto: decide from how many pitches are heard (can also be switched in the window)")
+    from guitar_hmi.analyzer_options import ANALYZERS, make_analyzer
+    ap.add_argument("--analyzer", choices=list(ANALYZERS), help="explicit analyzer selection; overrides legacy --model selection")
     args = ap.parse_args()
 
     if args.asio:
@@ -57,7 +59,6 @@ def main():
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
-    from guitar_hmi.analysis import DspAnalyzer
     from guitar_hmi.sources import FileSource, LiveSource, SimulatedSource
     from guitar_hmi.ui import MainWindow
 
@@ -71,22 +72,12 @@ def main():
     else:
         source = SimulatedSource(48000, args.seed)
 
-    if args.model is not None:
-        from guitar_hmi.model_analyzer import DEFAULT_CHORD_MODEL, DEFAULT_MODEL, DEFAULT_TEMPLATES, ModelAnalyzer
-
-        path = args.model or DEFAULT_MODEL
-        if not os.path.exists(path):
-            ap.error(f"no model at {path}; train one with: python Training\\Training.py --save")
-        if args.chords == "model" and not DEFAULT_CHORD_MODEL.exists():
-            ap.error(f"no chord model at {DEFAULT_CHORD_MODEL}; train one with: python Training\\train_chords.py --save")
-        if args.chords == "fit" and not DEFAULT_TEMPLATES.exists():
-            ap.error(f"no templates at {DEFAULT_TEMPLATES}; build them with: python Training\\templates.py")
-        analyzer = ModelAnalyzer(source.sr, path,
-                                 templates_path=DEFAULT_TEMPLATES if args.chords in ("auto", "fit") else None,
-                                 chord_model_path=DEFAULT_CHORD_MODEL if args.chords in ("auto", "model") else None)
-    else:
-        analyzer = DspAnalyzer(source.sr)
-    analyzer.mode = args.mode
+    kind = args.analyzer or ("trained" if args.model is not None else "cnn_plucks_v4")
+    try:
+        analyzer = make_analyzer(kind, source.sr, args.model or None, args.chords)
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
+    analyzer.mode = "picking" if getattr(analyzer, "picking_only", False) else args.mode
 
     app = QApplication(sys.argv)
     window = MainWindow(source, analyzer)

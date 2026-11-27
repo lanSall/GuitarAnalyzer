@@ -183,6 +183,9 @@ class AudioSource:
     def stop(self):
         pass
 
+    def reset_ring(self):
+        self.ring = RingBuffer(self.sr)
+
 
 class _PacedSource(AudioSource):
     """Writes generated audio into the ring buffer at real-time speed from a worker thread."""
@@ -254,10 +257,11 @@ class PromptedSimSource(_PacedSource):
         self._lock = threading.Lock()
         self._play_at = None
 
-    def request(self, frets, mistakes=None):
+    def request(self, frets, mistakes=None, delay_s=None):
         with self._lock:
             self.synth.prepare(dict(frets), dict(mistakes or {}))
-            self._play_at = self.ring.total + int(self.synth.rng.uniform(0.5, 1.0) * self.sr)
+            delay = self.synth.rng.uniform(0.5, 1.0) if delay_s is None else max(0, delay_s)
+            self._play_at = self.ring.total + int(delay * self.sr)
 
     def _next_block(self, written):
         with self._lock:
@@ -355,18 +359,30 @@ class LiveSource(AudioSource):
         self.channel = channel
         self.blocksize = blocksize
         self._stream = None
+        self.on_block = None  # optional callback(mono float32); used to capture a tape
 
-    def start(self):
+    def start(self, *, require_data=False):
         import sounddevice as sd
 
         needed = self.channel + 1
+        received = threading.Event()
 
         def callback(indata, frames, time_info, status):
             col = min(self.channel, indata.shape[1] - 1)
-            self.ring.write(indata[:, col])
+            mono = indata[:, col]
+            self.ring.write(mono)
+            if frames:
+                received.set()
+            if self.on_block is not None:
+                self.on_block(np.array(mono, dtype=np.float32, copy=True))
 
         last_error = None
-        for index in _candidate_devices(sd, self.device):
+        candidates = _candidate_devices(sd, self.device)
+        if require_data and candidates:
+            # Recover within the requested physical device, never by silently using a mic.
+            key = _device_key(sd.query_devices(candidates[0])["name"])
+            candidates = [i for i in candidates if _device_key(sd.query_devices(i)["name"]) == key]
+        for index in candidates:
             info = sd.query_devices(index)
             if info["max_input_channels"] < needed:
                 continue
@@ -375,6 +391,8 @@ class LiveSource(AudioSource):
                 dict(blocksize=self.blocksize),
                 dict(),
             ):
+                stream = None
+                received.clear()
                 try:
                     stream = sd.InputStream(
                         samplerate=self.sr,
@@ -391,6 +409,11 @@ class LiveSource(AudioSource):
                             f"{info['name']} ({_hostapi(sd, index)}) opened but stayed inactive"
                         )
                         break
+                    if require_data and not received.wait(timeout=.5):
+                        stream.stop()
+                        stream.close()
+                        last_error = RuntimeError(f"{info['name']} ({_hostapi(sd, index)}) opened but sent no audio samples")
+                        continue
                     self._stream = stream
                     api = _hostapi(sd, stream.device)
                     self.label = (
@@ -400,6 +423,11 @@ class LiveSource(AudioSource):
                     return
                 except Exception as exc:
                     last_error = exc
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
         hint = (
             "Windows MME/WASAPI often cannot open a USB class-compliant interface. "
             "Unplug/replug the UM2, close other apps using it, and pick the "
@@ -412,3 +440,120 @@ class LiveSource(AudioSource):
             self._stream.stop()
             self._stream.close()
             self._stream = None
+
+
+class MemorySource(AudioSource):
+    """Plays a mono tape into the ring (and speakers, when possible) at `speed`.
+
+    The analyzer still sees the original samples at `sr`; speed only changes wall-clock
+    pace, so 0.5× is slow-motion of the same recording. Speakers follow that pace
+    (tape-style: pitch follows speed). Each start() continues from `pos`.
+    """
+
+    block = 256
+
+    def __init__(self, audio, sr, speed=1.0, speakers=True):
+        super().__init__(sr)
+        self.data = np.asarray(audio, np.float32).ravel()
+        self.speed = float(np.clip(speed, 0.25, 2.0))
+        self.speakers = speakers
+        self.pos = 0
+        # Give delayed pitch/string decisions enough *audio time* to finish at every speed.
+        self.tail_samples = int(round(0.6 * sr))
+        self._tail_written = 0
+        self.finished = False
+        self.label = "Tape playback"
+        self._running = False
+        self._paused = False
+        self._lock = threading.Lock()
+        self._stream = None
+        self._thread = None
+
+    def start(self):
+        self.finished = self.audio_finished and self._tail_written >= self.tail_samples
+        self._paused = False
+        self._running = True
+        if self.speakers and not self.finished:
+            try:
+                self._start_speakers()
+                return
+            except Exception:
+                self._stream = None
+        self._thread = threading.Thread(target=self._run_paced, daemon=True)
+        self._thread.start()
+
+    def pause(self, paused=True):
+        with self._lock:
+            self._paused = paused
+
+    def stop(self):
+        self._running = False
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+        if self._thread:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+
+    @property
+    def audio_finished(self):
+        return self.pos >= len(self.data)
+
+    def _pull(self, n):
+        take = self.data[self.pos:self.pos + n]
+        self.pos += len(take)
+        if len(take) < n:
+            self._tail_written += min(n - len(take), self.tail_samples - self._tail_written)
+            take = np.pad(take, (0, n - len(take)))
+        self.finished = self.audio_finished and self._tail_written >= self.tail_samples
+        return take
+
+    def _start_speakers(self):
+        import sounddevice as sd
+
+        out_sr = max(8000, int(round(self.sr * self.speed)))
+
+        def callback(outdata, frames, time_info, status):
+            with self._lock:
+                if not self._running or self._paused:
+                    outdata.fill(0)
+                    return
+                chunk = self._pull(frames)
+            outdata[:, 0] = chunk
+            self.ring.write(chunk)
+
+        stream = sd.OutputStream(
+            samplerate=out_sr,
+            channels=1,
+            dtype="float32",
+            callback=callback,
+        )
+        stream.start()
+        if not stream.active:
+            stream.close()
+            raise RuntimeError("output stream stayed inactive")
+        self._stream = stream
+        self.label = f"Tape playback {self.speed:.2f}× (speakers)"
+
+    def _run_paced(self):
+        t0 = time.perf_counter()
+        origin = self.pos + self._tail_written
+        self.label = f"Tape playback {self.speed:.2f}×"
+        while self._running and not self.finished:
+            if self._paused:
+                t0 = time.perf_counter() - (self.pos + self._tail_written - origin) / max(self.sr * self.speed, 1)
+                time.sleep(0.01)
+                continue
+            target = origin + int((time.perf_counter() - t0) * self.sr * self.speed)
+            while self._running and not self.finished:
+                with self._lock:
+                    n = min(self.block, target - self.pos - self._tail_written)
+                    if self._paused or n <= 0:
+                        break
+                    chunk = self._pull(n)
+                self.ring.write(chunk)
+            time.sleep(0.003)

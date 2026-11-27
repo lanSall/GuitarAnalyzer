@@ -1,0 +1,147 @@
+"""Launcher persistence/routing and delayed CNN inference regression checks."""
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+import launcher
+from guitar_hmi.analyzer_options import ANALYZERS, RETIRED_ANALYZERS, ROOT, make_analyzer
+from guitar_hmi.analysis import DspAnalyzer
+from guitar_hmi.sources import RingBuffer
+from experiments.cnn_analyzer import CnnAnalyzer
+
+
+class AnalyzerOptionTests(unittest.TestCase):
+    def test_new_launcher_defaults_to_main_and_preserves_explicit_benchmark(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "main.ini"), QSettings.IniFormat)
+            with patch.object(launcher, "QSettings", return_value=settings), patch.object(launcher.Launcher, "refresh_devices"):
+                w = launcher.Launcher()
+                self.assertEqual(w.model_choice.currentData(), "cnn_plucks_v4")
+                self.assertEqual(w._model_args(), ["--analyzer", "cnn_plucks_v4", "--mode", "picking"])
+                self.assertNotIn("Experimental", w.model_choice.currentText())
+                w.model_choice.setCurrentIndex(w.model_choice.findData("trained"))
+                w._model_args()
+                w.close()
+                w = launcher.Launcher()
+                self.assertEqual(w.model_choice.currentData(), "trained")
+                self.assertIn("Benchmark", w.model_choice.currentText())
+                w.close()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        torch.set_num_threads(1)
+
+    def test_migrate_checkbox_persist_selection_and_force_picking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.IniFormat)
+            settings.setValue("use_model", "true")
+            with patch.object(launcher, "QSettings", return_value=settings), \
+                 patch.object(launcher.Launcher, "refresh_devices"):
+                w = launcher.Launcher()
+                self.assertEqual(w.model_choice.currentData(), "trained")
+                self.assertEqual(w.model_choice.count(), len(launcher.ANALYZERS))
+                w.mode.setCurrentIndex(w.mode.findData("chords"))
+                w.model_choice.setCurrentIndex(w.model_choice.findData("cnn_context"))
+                self.assertFalse(w.mode.isEnabled())
+                self.assertEqual(w.mode.currentData(), "picking")
+                self.assertEqual(w._model_args(), ["--analyzer", "cnn_context", "--mode", "picking"])
+                with patch.object(w, "_run") as run:
+                    w.sim_monitor()
+                    self.assertIn("cnn_context", run.call_args.args[2])
+                w.close()
+                restored = launcher.Launcher()
+                self.assertEqual(restored.model_choice.currentData(), "cnn_context")
+                restored.model_choice.setCurrentIndex(0)
+                self.assertTrue(restored.mode.isEnabled())
+                self.assertEqual(restored._model_args(), ["--analyzer", "dsp", "--mode", "chords"])
+                restored.close()
+
+    @unittest.skipUnless((ROOT / "models/experiments/context_notes.pt").exists()
+                         and (ROOT / "models/string_model.pt").exists(), "requires local weights")
+    def test_context_successor_retains_soft_repeat_and_ringing_gates(self):
+        analyzer = make_analyzer("cnn_context", 48000)
+        self.assertEqual(analyzer.onsets.delta, 1)
+        self.assertEqual(analyzer.min_attack_db, -72)
+        self.assertEqual(analyzer.min_rise_db, 6)
+        self.assertFalse(analyzer.repeat_attacks)
+        self.assertTrue(analyzer.local_repeat)
+        self.assertTrue(analyzer.picking_only)
+
+    def test_retired_preferences_migrate_and_keep_current_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.IniFormat)
+            with patch.object(launcher, "QSettings", return_value=settings), \
+                 patch.object(launcher.Launcher, "refresh_devices"):
+                for old, successor in [*RETIRED_ANALYZERS.items(), ("cnn_plucks", "cnn_plucks"),
+                                       ("cnn_plucks_v2", "cnn_plucks_v2"), ("cnn_plucks_v3", "cnn_plucks_v3"),
+                                       ("cnn_plucks_v4", "cnn_plucks_v4")]:
+                    with self.subTest(analyzer=old):
+                        settings.setValue("analyzer", old)
+                        settings.setValue("mode", "chords")
+                        w = launcher.Launcher()
+                        self.assertEqual(w.model_choice.currentData(), successor)
+                        self.assertEqual(settings.value("analyzer"), successor)
+                        self.assertEqual(w.mode.isEnabled(), successor == "trained")
+                        mode = "chords" if successor == "trained" else "picking"
+                        self.assertEqual(w._model_args(), ["--analyzer", successor, "--mode", mode])
+                        w.close()
+
+    def test_retired_options_are_unavailable_with_clear_errors(self):
+        self.assertEqual(set(ANALYZERS), {"dsp", "trained", "cnn_context", "cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4"})
+        for kind, successor in RETIRED_ANALYZERS.items():
+            with self.subTest(analyzer=kind), self.assertRaisesRegex(ValueError, f"retired; select {successor}"):
+                make_analyzer(kind, 48000)
+
+    def test_baseline_and_missing_model_selection(self):
+        self.assertIsInstance(make_analyzer("dsp", 48000), DspAnalyzer)
+        with self.assertRaisesRegex(ValueError, "No model"):
+            make_analyzer("cnn_context", 48000, ROOT / "models/missing-test-model.pt")
+
+    @unittest.skipUnless((ROOT / "models/string_model.pt").exists(), "requires local trained weights")
+    def test_cnn_waits_and_does_not_use_dsp_pitch(self):
+        analyzer = CnnAnalyzer(48000)
+        analyzer.onsets.scan = lambda ring: []
+        ring = RingBuffer(48000)
+        # A known G3 recording whose DSP pitch can be wrong is not required here;
+        # assert that only the CNN decides at the scheduled time, using real weights.
+        x = .1 * np.sin(2 * np.pi * 196 * np.arange(16800) / 48000).astype(np.float32)
+        onset = 4800
+        x[:onset] = 0
+        analyzer._analyze_onset(ring, onset)
+        with patch.object(analyzer, "_assign", side_effect=AssertionError("DSP pitch placement")), \
+             patch.object(analyzer, "_picking_notes", side_effect=AssertionError("DSP pitch filter")):
+            ring.write(x[:-1])
+            analyzer.process(ring)
+            self.assertEqual(analyzer.tab.notes, [])
+            ring.write(x[-1:])
+            frame = analyzer.process(ring)
+        self.assertEqual(len(analyzer.tab.notes), 1)
+        self.assertEqual(len(frame.events), 1)
+        self.assertAlmostEqual(frame.events[0].detected_at - frame.events[0].time, .25)
+        self.assertIn("CNN pitch", frame.events[0].label)
+
+    @unittest.skipUnless((ROOT / "models/string_model.pt").exists(), "requires local trained weights")
+    def test_cnn_rejects_an_unchanged_ringing_pitch(self):
+        analyzer = CnnAnalyzer(48000)
+        analyzer.onsets.scan = lambda ring: []
+        ring = RingBuffer(48000)
+        ring.write(np.ones(16800, np.float32) * .1)
+        analyzer._analyze_onset(ring, 4800)
+        with patch("experiments.cnn_analyzer._level_db", return_value=10):
+            frame = analyzer.process(ring)
+        self.assertEqual(frame.events, [])
+        self.assertEqual(analyzer.tab.notes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,6 +15,8 @@ def main():
     ap.add_argument("--channel", type=int, default=0, help="0-based input channel (UM2 instrument input is usually 1)")
     ap.add_argument("--sr", type=int, default=48000)
     ap.add_argument("--asio", action="store_true", help="enable ASIO devices")
+    ap.add_argument("--regimen", choices=["clips", "ringing", "chords", "validation", "repeats"],
+                    default="clips", help="open the selected recording regimen")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset"))
     args = ap.parse_args()
 
@@ -34,6 +36,10 @@ def main():
 
     app = QApplication(sys.argv)
     window = RecorderWindow(source, args.out)
+    if args.regimen != "clips":
+        window.tabs.setCurrentIndex(1)
+        panel = window.exercise_recorder
+        panel.regimen.setCurrentIndex(panel.regimen.findData(args.regimen))
     window.resize(1400, 900)
     window.show()
     window.start()

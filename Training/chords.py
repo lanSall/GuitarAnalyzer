@@ -31,6 +31,7 @@ SHAPE_NAMES = {tuple((i, f) for i, f in enumerate(v) if f is not None): k for k,
 STRUM_SPREAD_S = 0.03
 P_VOICING = 0.5
 P_DOWN = 0.7
+P_DROP = 0.4
 GAIN_DB = (-6.0, 0.0)
 
 
@@ -98,13 +99,17 @@ class StrumMixer:
     def strum(self, group, frets, rng):
         """(audio (STORE_SAMPLES,), target (6,)) for one strum of frets."""
         order = sorted(frets) if rng.random() < P_DOWN else sorted(frets, reverse=True)
+        played = dict(frets)
+        if len(order) > 2 and rng.random() < P_DROP:
+            played.pop(order[-1], None)
+            order = order[:-1]
         spread = rng.uniform(0, STRUM_SPREAD_S)
         out = torch.zeros(STORE_SAMPLES)
         for k, s in enumerate(order):
-            clip = self.clips[rng.choice(self.by_group[group][(s, frets[s])])]
+            clip = self.clips[rng.choice(self.by_group[group][(s, played[s])])]
             delay = int(spread * k / max(len(order) - 1, 1) * SAMPLE_RATE)
             out[delay:] += clip[:STORE_SAMPLES - delay] * 10 ** (rng.uniform(*GAIN_DB) / 20)
-        return out / out.abs().max().clamp(min=1e-6), torch.tensor(targets_of(frets))
+        return out / out.abs().max().clamp(min=1e-6), torch.tensor(targets_of(played))
 
     def batch(self, n, rng, groups=None):
         audio, target = [], []
