@@ -4,6 +4,10 @@ Newest first. Dates are commit dates or the day the work happened in chat. Entri
 
 Sources: git log on `dark-live-score-future-design`, and the work in the chat that produced the uncommitted tree. Older commits are summarized from their messages; this chat did not re-read every diff before 2026-11-16.
 
+## 2026-11-28 — Windows CI path portability
+
+- The first hosted Python 3.12 and 3.14 runs installed the locked runtime successfully and each found three review-test comparisons using different spellings of the same temporary directory (Windows 8.3 RUNNER~1 versus runneradmin). Resolve the review fixture directory before saving so path comparisons match the application's existing reopen/resave normalization. This preserves the duplicate-save and original-audio assertions without changing runtime behavior. All 30 focused review tests pass locally with a clean Qt shutdown; hosted results are reported separately after pushing this follow-up.
+
 ## 2026-11-28 — cleanup and reliability source release
 
 - **Publication.** This source release on dark-live-score-future-design includes the dependency/research cleanup, structural refactoring, shutdown fixes and reliability/demo tooling described in the three local entries below. Those entries preserve the status and validation recorded during development; their source changes are included in this release. The owner confirmed the application works in testing and explicitly authorized the GitHub push.

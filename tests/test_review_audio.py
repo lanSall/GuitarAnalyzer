@@ -195,7 +195,9 @@ class ReviewWorkflowTests(QtTestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.saved = Path(self.temp.name) / "separate_reviews"
+        # Windows runners may spell TEMP using an 8.3 alias (e.g. RUNNER~1).
+        # Compare canonical paths consistently with the application's reopen/resave path.
+        self.saved = Path(self.temp.name).resolve() / "separate_reviews"
         self.input = FakeInput()
         self.w = ReviewWindow(self.input, lambda: DspAnalyzer(48000))
         self.save_patch = patch("guitar_hmi.review.save_snapshot", partial(save_snapshot, directory=self.saved))
