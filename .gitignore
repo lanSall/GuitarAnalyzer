@@ -8,3 +8,6 @@ models/
 tabs/
 dataset_ringing/
 review_recordings/
+logs/
+dist/
+.label_drafts/

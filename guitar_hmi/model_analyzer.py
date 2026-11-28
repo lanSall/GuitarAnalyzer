@@ -15,7 +15,6 @@ The fretboard, timeline and tab follow every change. Notes the string model was 
 chords when no templates have been built.
 """
 import dataclasses
-import sys
 from pathlib import Path
 
 from .analysis import DspAnalyzer, Event, StringState, _assign_harmonics, _level_db, _spectrum
@@ -53,7 +52,7 @@ class _ModelChords:
     label = "model"
 
     def __init__(self, path):
-        from chords import ChordPredictor
+        from Training.chords import ChordPredictor
 
         self.predictor = ChordPredictor(path)
 
@@ -67,9 +66,9 @@ class ModelAnalyzer(DspAnalyzer):
 
     def __init__(self, sr, model_path=DEFAULT_MODEL, templates_path=DEFAULT_TEMPLATES,
                  chord_model_path=DEFAULT_CHORD_MODEL):
-        sys.path.insert(0, str(ROOT / "Training"))
-        from data import SAMPLE_RATE
-        from predictor import POST_SAMPLES, PRE_SAMPLES, StringPredictor
+
+        from Training.data import SAMPLE_RATE
+        from Training.predictor import POST_SAMPLES, PRE_SAMPLES, StringPredictor
 
         if sr != SAMPLE_RATE:
             raise ValueError(f"The string model needs {SAMPLE_RATE} Hz audio; this source is {sr} Hz")

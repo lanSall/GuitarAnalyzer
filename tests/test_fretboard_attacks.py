@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import unittest
+from tests.qt_support import QtTestCase
 from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
@@ -15,7 +16,7 @@ def attack(strike_id, onset, index=0, fret=0):
     return Event(onset, onset + .25, "note", "test", {index: fret}, {index: strike_id})
 
 
-class FretboardAttackTests(unittest.TestCase):
+class FretboardAttackTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

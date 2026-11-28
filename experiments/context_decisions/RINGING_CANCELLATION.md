@@ -146,7 +146,9 @@ both training and policy selection.
 
 ## Artifacts and reproduction
 
-Use a new report name:
+The following historical command requires restoring the
+[archived conditional-string source](../string_timbre/README.md) into a separate
+checkout. Current v4/v6 benchmark comparisons do not need it. Use a new report name:
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.string_timbre.evaluate --variants baseline selected --fresh --report models/experiments/ringing_cancellation_recheck.json

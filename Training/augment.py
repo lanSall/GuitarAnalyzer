@@ -7,7 +7,7 @@ import math
 
 import torch
 
-from data import ONSET_S, SAMPLE_RATE
+from .data import ONSET_S, SAMPLE_RATE
 
 MAX_CENTS = 15.0
 MAX_SHIFT_S = 0.010

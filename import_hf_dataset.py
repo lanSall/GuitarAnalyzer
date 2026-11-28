@@ -2,6 +2,8 @@
 
     python import_hf_dataset.py          # writes dataset_hf/labels.csv and dataset_hf/clips/
 
+Install optional importer dependencies with: python -m pip install -r requirements-import.txt
+
 Source: https://huggingface.co/datasets/collegefishiesd/guitar-fretboard-notes (CC BY-SA 4.0).
 Clips are resampled to 48 kHz and cut like the recorder's: from 0.1 s before the first pluck, 2.1 s
 long. Many takes pluck the same note again later; that stays in the clip, since the label still holds.
@@ -15,8 +17,6 @@ import tempfile
 from collections import Counter
 
 import numpy as np
-import pyarrow.parquet as pq
-import requests
 import soundfile as sf
 import soxr
 
@@ -35,6 +35,7 @@ STRING_COLUMNS = ("fret_E", "fret_A", "fret_D", "fret_G", "fret_B", "fret_e")
 
 
 def download(split, folder):
+    import requests
     path = os.path.join(folder, f"{split}.parquet")
     print(f"Downloading {split} split ...")
     with requests.get(f"{DATA_URL}/{split}-00000-of-00001.parquet", stream=True, timeout=60) as r:
@@ -109,6 +110,12 @@ def main():
     ap = argparse.ArgumentParser(description="Import the Hugging Face guitar-fretboard-notes dataset")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset_hf"))
     args = ap.parse_args()
+
+    try:
+        import pyarrow.parquet as pq
+        import requests  # Check both optional packages before changing output files.
+    except ImportError:
+        ap.error("Dataset import needs optional packages: python -m pip install -r requirements-import.txt")
 
     shutil.rmtree(os.path.join(args.out, "clips"), ignore_errors=True)
     rows, skipped = [], Counter()

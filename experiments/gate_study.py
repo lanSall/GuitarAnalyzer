@@ -10,8 +10,8 @@ import torch
 from .cnn_analyzer import ROOT, CnnAnalyzer
 from .evaluate_fresh import score_take
 from .attack_gate import attack_evidence, validate_repeat
-from eval_exercises import align
-from data import midi_of
+from Training.eval_exercises import align
+from Training.data import midi_of
 
 
 def rescore(take, threshold):

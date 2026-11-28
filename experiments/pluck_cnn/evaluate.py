@@ -17,7 +17,7 @@ from experiments.evaluate_fresh import select_takes, score_take, summarize
 from experiments.evaluate_cnn_live import evaluate
 from guitar_hmi.annotations import load_labels, match_times
 from guitar_hmi.sources import RingBuffer
-from eval_exercises import recorded_takes
+from Training.eval_exercises import recorded_takes
 
 
 def timed_case(audio_path, labels, path, threshold=None):

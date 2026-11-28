@@ -7,8 +7,8 @@ import numpy as np
 import torch
 
 from .cnn_analyzer import CnnAnalyzer, ROOT
-from data import midi_of
-from eval_exercises import recorded_takes, align, check_training_overlap, BLOCK_S, TAIL_S
+from Training.data import midi_of
+from Training.eval_exercises import recorded_takes, align, check_training_overlap, BLOCK_S, TAIL_S
 from guitar_hmi.model_analyzer import ModelAnalyzer
 from guitar_hmi.sources import RingBuffer
 

@@ -10,8 +10,8 @@ import soundfile as sf
 import torch
 
 from .cnn_analyzer import ROOT, CnnAnalyzer
-from data import midi_of
-from eval_exercises import align, check_training_overlap, BLOCK_S, TAIL_S
+from Training.data import midi_of
+from Training.eval_exercises import align, check_training_overlap, BLOCK_S, TAIL_S
 from guitar_hmi.sources import RingBuffer
 
 

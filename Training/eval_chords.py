@@ -15,6 +15,10 @@ Folds:
 - recorded: wav+json from record_exercise.py --chords, replayed through the live analyzer in
   chords mode. Reports found / extras / exact shape / chord name.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("eval_chords")
+
 import argparse
 import collections
 import json
@@ -26,16 +30,15 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from chords import StrumMixer, frets_of, predict_shapes, score_shapes, train_chord_model
-from data import ONSET_S, ROOT, SAMPLE_RATE
-from templates import DEFAULT_PATH as TEMPLATES, build_templates
-from train_chords import DEFAULT_MODEL, add_training_args, load_notes, real_strums, report, test_strums
+from .chords import StrumMixer, frets_of, predict_shapes, score_shapes, train_chord_model
+from .data import ONSET_S, ROOT, SAMPLE_RATE
+from .templates import DEFAULT_PATH as TEMPLATES, build_templates
+from .train_chords import DEFAULT_MODEL, add_training_args, load_notes, real_strums, report, test_strums
 
-sys.path.insert(0, str(ROOT))
-from guitar_hmi.analysis import DspAnalyzer  # noqa: E402
-from guitar_hmi.chord_fit import ChordFitter  # noqa: E402
-from guitar_hmi.model_analyzer import ModelAnalyzer, chord_name  # noqa: E402
-from guitar_hmi.sources import RingBuffer  # noqa: E402
+from guitar_hmi.analysis import DspAnalyzer
+from guitar_hmi.chord_fit import ChordFitter
+from guitar_hmi.model_analyzer import ModelAnalyzer, chord_name
+from guitar_hmi.sources import RingBuffer
 
 HF_FOLDS = ["hf_ele", "hf_ele_natural", "hf_eqm", "hf_eqm2"]  # the electric ones only with --include-electric
 PRE_SAMPLES = int(ONSET_S * SAMPLE_RATE)
@@ -227,7 +230,7 @@ def main():
         report(f"real strums ({len(real)}): template fit",
                score_shapes(truth, fit_all(ChordFitter(TEMPLATES, group="piezo"), real_clips)))
         if DEFAULT_MODEL.exists():
-            from chords import ChordPredictor
+            from .chords import ChordPredictor
 
             model = ChordPredictor(DEFAULT_MODEL).model
             predicted = [frets_of(t.tolist()) for t in predict_shapes(model, real_clips)[0]]

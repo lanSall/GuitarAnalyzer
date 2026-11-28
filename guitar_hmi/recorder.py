@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 
 from .analysis import ANALYSIS_WINDOW_S, PRE_ONSET_S, OnsetDetector, StringState, detect_pitches
 from .guitar import NUM_FRETS, OPEN_MIDI, OPEN_NAMES, VOICINGS, note_name, string_number, tab_string
+from .resources import disconnect, on_app_quit
 from .ui import STYLE, FretboardWidget
 
 FIELDS = [
@@ -174,6 +175,7 @@ def build_plan(mode, strings, fret_lo, fret_hi, chords, takes, counts, only_miss
 class RecorderWindow(QMainWindow):
     def __init__(self, source, out_dir="dataset"):
         super().__init__()
+        self._closed = False
         self.source = source
         self.sr = source.sr
         self.out_dir = os.path.abspath(out_dir)
@@ -218,6 +220,7 @@ class RecorderWindow(QMainWindow):
             QShortcut(QKeySequence(key), self, activated=slot)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._quit_connection = on_app_quit(self.shutdown)
         self._mode_changed()
         self._refresh_coverage()
 
@@ -503,6 +506,8 @@ class RecorderWindow(QMainWindow):
 
     # ------------------------------------------------------------------- loop
     def _tick(self):
+        if self._closed:
+            return
         ring = self.source.ring
         total = ring.total
         x = ring.latest(int(0.05 * self.sr))
@@ -616,10 +621,19 @@ class RecorderWindow(QMainWindow):
         self.status.setText(text)
         self.status.setStyleSheet(f"color: {color};")
 
-    def closeEvent(self, event):
-        self.exercise_recorder.end_session()
-        if self.session_file:
-            self._end_session()
+    def shutdown(self):
+        if self._closed:
+            return
+        self._closed = True
+        disconnect(self._quit_connection)
         self.timer.stop()
-        self.source.stop()
+        try:
+            self.exercise_recorder.end_session()
+            if self.session_file:
+                self._end_session()
+        finally:
+            self.source.stop()
+
+    def closeEvent(self, event):
+        self.shutdown()
         super().closeEvent(event)

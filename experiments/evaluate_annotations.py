@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import soundfile as sf
@@ -13,9 +14,11 @@ from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, describe_an
 from guitar_hmi.guitar import OPEN_MIDI
 from guitar_hmi.review_files import REVIEW_DIR
 from guitar_hmi.sources import RingBuffer
+from guitar_hmi.records import TimedPrediction
 
 
-def score_labels(labels, predictions, tolerance_s=.05):
+def score_labels(labels: dict[str, Any], predictions: list[TimedPrediction],
+                 tolerance_s: float = .05) -> dict[str, Any]:
     sr = labels["sample_rate"]
     truth = labels["events"]
     pairs, extras = match_times([e["sample"] / sr for e in truth],

@@ -7,6 +7,7 @@ import json
 import tempfile
 import time
 import unittest
+from tests.qt_support import QtTestCase
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -23,7 +24,7 @@ from guitar_hmi.ui import MainWindow
 from guitar_hmi.annotations import load_labels, save_labels
 
 
-class ReviewFileTests(unittest.TestCase):
+class ReviewFileTests(QtTestCase):
     def test_trash_targets_the_complete_owned_folder(self):
         with tempfile.TemporaryDirectory() as directory:
             path=save_snapshot(np.zeros(480,np.float32),48000,{},directory)
@@ -187,7 +188,7 @@ class FakeInput(AudioSource):
         self._stream = None
 
 
-class ReviewWorkflowTests(unittest.TestCase):
+class ReviewWorkflowTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -537,7 +538,7 @@ class ReviewWorkflowTests(unittest.TestCase):
             self.assertIn("saved.wav", run.call_args.args[2])
 
 
-class MemoryReviewTests(unittest.TestCase):
+class MemoryReviewTests(QtTestCase):
     def test_quarter_speed_provides_full_analysis_tail_and_pause_does_not_advance(self):
         data = np.array([.1, -.2, .3], np.float32)
         source = MemorySource(data, 1000, speed=.25, speakers=False)

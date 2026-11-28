@@ -4,6 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from guitar_hmi.sources import RingBuffer
 from experiments.cnn_analyzer import CnnAnalyzer
 
 
-class AnalyzerOptionTests(unittest.TestCase):
+class AnalyzerOptionTests(QtTestCase):
     def test_new_launcher_defaults_to_main_and_preserves_explicit_benchmark(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = QSettings(str(Path(directory) / "main.ini"), QSettings.IniFormat)
@@ -50,6 +51,43 @@ class AnalyzerOptionTests(unittest.TestCase):
                 self.assertIn('Benchmark:',w.model_choice.currentText())
                 self.assertEqual(w._model_args(),['--analyzer','cnn_plucks_v4','--mode','picking'])
                 w.close()
+
+    def test_experimental_choices_can_be_hidden_without_losing_saved_profiles(self):
+        from guitar_hmi.analyzer_options import ADVANCED_ANALYZERS
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory)/'advanced.ini'), QSettings.IniFormat)
+            with patch.object(launcher, 'QSettings', return_value=settings), \
+                 patch.object(launcher.Launcher, 'refresh_devices'):
+                w = launcher.Launcher()
+                visible = {w.model_choice.itemData(i) for i in range(w.model_choice.count())
+                           if not w.model_choice.view().isRowHidden(i)}
+                self.assertEqual(visible, {'dsp', 'trained', 'cnn_plucks_v4', 'cnn_plucks_v6'})
+                from PySide6.QtCore import Qt
+                from PySide6.QtTest import QTest
+                w.model_choice.setCurrentIndex(0)
+                for _ in range(len(ANALYZERS)):
+                    QTest.keyClick(w.model_choice, Qt.Key_Down)
+                    self.assertIn(w.model_choice.currentData(), visible)
+                w.advanced_models.setChecked(True)
+                self.assertFalse(any(w.model_choice.view().isRowHidden(i)
+                                     for i in range(w.model_choice.count())))
+                w.model_choice.setCurrentIndex(w.model_choice.findData('cnn_plucks_v2'))
+                w.close()
+                restored = launcher.Launcher()
+                self.assertEqual(restored.model_choice.currentData(), 'cnn_plucks_v2')
+                self.assertTrue(restored.advanced_models.isChecked())
+                restored.advanced_models.setChecked(False)
+                self.assertEqual(restored.model_choice.currentData(), DEFAULT_ANALYZER)
+                self.assertTrue(all(restored.model_choice.view().isRowHidden(i)
+                                    for i in range(restored.model_choice.count())
+                                    if restored.model_choice.itemData(i) in ADVANCED_ANALYZERS))
+                restored.close()
+                # A saved experimental selection wins over a stale hidden preference.
+                settings.setValue('analyzer', 'cnn_plucks_v3')
+                reopened = launcher.Launcher()
+                self.assertEqual(reopened.model_choice.currentData(), 'cnn_plucks_v3')
+                self.assertTrue(reopened.advanced_models.isChecked())
+                reopened.close()
 
     def test_monitor_and_review_cli_default_to_v6_and_preserve_explicit_legacy_choices(self):
         import run_hmi,run_review
@@ -80,6 +118,20 @@ class AnalyzerOptionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
         torch.set_num_threads(1)
+
+    def test_monitor_startup_failure_still_releases_window_resources(self):
+        import run_hmi
+        window = Mock()
+        window.start.side_effect = RuntimeError('input unavailable')
+        source = Mock(sr=48000)
+        with patch.object(sys, 'argv', ['run_hmi', '--source', 'sim']), \
+             patch('guitar_hmi.analyzer_options.make_analyzer', return_value=Mock()), \
+             patch('guitar_hmi.sources.SimulatedSource', return_value=source), \
+             patch('guitar_hmi.ui.MainWindow', return_value=window), \
+             patch('PySide6.QtWidgets.QApplication'), \
+             self.assertRaisesRegex(RuntimeError, 'input unavailable'):
+            run_hmi.main()
+        window.shutdown.assert_called_once()
 
     def test_migrate_checkbox_persist_selection_and_force_picking(self):
         with tempfile.TemporaryDirectory() as directory:

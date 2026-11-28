@@ -14,7 +14,11 @@ class AttackRefinementAnalyzer(RingingCancellationAnalyzer):
                  pitch_review=None, spectral_s=.1, pitch_only=False, warm_pitch=False,
                  pitch_min_score=0., weak_min_rise=None, low_phase=False, ambiguous_score=None,
                  time_centroid=False, residual_pitch=False):
-        super().__init__(sr,pluck_path)
+        detector = None
+        if peak_gap is not None:
+            from .peaks import ConfidencePeakDetector
+            detector = ConfidencePeakDetector(sr,pluck_path,threshold,peak_gap,time_centroid)
+        super().__init__(sr,pluck_path,onset_detector=detector)
         self.onsets.threshold = threshold
         self.frames = frames
         self.context_gate = context_gate
@@ -27,9 +31,6 @@ class AttackRefinementAnalyzer(RingingCancellationAnalyzer):
         self.low_phase = low_phase
         self.ambiguous_score = ambiguous_score
         self.residual_pitch = residual_pitch
-        if peak_gap is not None:
-            from .peaks import ConfidencePeakDetector
-            self.onsets = ConfidencePeakDetector(sr,pluck_path,threshold,peak_gap,time_centroid)
 
     def _input_spectrogram(self, audio):
         spec = super()._input_spectrogram(audio)
@@ -45,7 +46,7 @@ class AttackRefinementAnalyzer(RingingCancellationAnalyzer):
         if self.pitch_only and self.frames is not None and (not self.warm_pitch or self.tab.notes):
             features = self._full_features
             if self.residual_pitch:
-                from experiments.cross_string_study import new_energy_spectrogram
+                from guitar_hmi.inference_features import new_energy_spectrogram
                 features=new_energy_spectrogram(audio,self.predictor.bank,self.pre)
             features=features[..., :self.frames]
             if features.shape[-1] < 8:
@@ -126,7 +127,7 @@ class AttackRefinementAnalyzer(RingingCancellationAnalyzer):
     def _context_pitch(self,clip,ring,onset,post,pre,chosen):
         import numpy as np
         from guitar_hmi.analysis import _HarmonicBank,_spectrum,_level_db
-        from data import OPEN_MIDI
+        from Training.data import OPEN_MIDI
         found = self.context.predict(clip)
         if (not found['new_note'] or found['pitch_score'] < .8 or
             found['midi'] == chosen['midi'] or found['midi'] not in self.predictor.board.pitch_ids):

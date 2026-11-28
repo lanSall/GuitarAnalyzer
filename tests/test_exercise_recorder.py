@@ -4,6 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import json
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ from guitar_hmi.recorder import RecorderWindow
 from guitar_hmi.sources import AudioSource, PromptedSimSource
 
 
-class ExerciseRecorderTests(unittest.TestCase):
+class ExerciseRecorderTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

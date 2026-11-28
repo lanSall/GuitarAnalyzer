@@ -11,6 +11,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from tests.qt_support import QtTestCase
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -38,7 +39,7 @@ def measured(labels, predictions, name='fixture',file=None):
     return result
 
 
-class BenchmarkTests(unittest.TestCase):
+class BenchmarkTests(QtTestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name).resolve()
 
@@ -231,7 +232,7 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0],['cnn_plucks_v6'])
 
 
-class BenchmarkWindowTests(unittest.TestCase):
+class BenchmarkWindowTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app=QApplication.instance() or QApplication([])

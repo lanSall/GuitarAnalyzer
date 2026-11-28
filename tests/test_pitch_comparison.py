@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 
 from experiments.compare_pitch import aligned_window, comparison_counts, compare_replay
-from data import STORE_SAMPLES
+from Training.data import STORE_SAMPLES
 
 
 class PitchComparisonTests(unittest.TestCase):

@@ -14,6 +14,8 @@ import sys
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('live-monitor')
     ap = argparse.ArgumentParser(description="Real-time per-string guitar monitor")
     ap.add_argument("--source", choices=["sim", "live", "file"], default="sim")
     ap.add_argument("--device", help="input device index or (partial) name, for --source live")
@@ -78,16 +80,20 @@ def main():
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
     analyzer.mode = "picking" if getattr(analyzer, "picking_only", False) else args.mode
+    if args.source == 'live':
+        analyzer.diagnostic_history_limit = 4096
 
     app = QApplication(sys.argv)
     window = MainWindow(source, analyzer)
-    window.resize(1400, 920)
-    window.show()
-    window.start()
-    if args.snapshot:
-        QTimer.singleShot(int(args.snapshot_after * 1000), lambda: (window.grab().save(args.snapshot), app.quit()))
-    code = app.exec()
-    source.stop()
+    try:
+        window.resize(1400, 920)
+        window.show()
+        window.start()
+        if args.snapshot:
+            QTimer.singleShot(int(args.snapshot_after * 1000), lambda: (window.grab().save(args.snapshot), app.quit()))
+        code = app.exec()
+    finally:
+        window.shutdown()
     sys.exit(code)
 
 

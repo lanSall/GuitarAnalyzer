@@ -2,9 +2,9 @@
 import numpy as np
 import torch
 
-from data import ONSET_S, SAMPLE_RATE, STORE_SAMPLES
-from features import FEATURE_S, N_HARMONIC_FEATURES, log_filterbank, spectrogram, standardized_harmonics
-from model import Fretboard, NoteNet
+from .data import ONSET_S, SAMPLE_RATE, STORE_SAMPLES
+from .features import FEATURE_S, N_HARMONIC_FEATURES, log_filterbank, spectrogram, standardized_harmonics
+from .model import Fretboard, NoteNet
 
 PRE_SAMPLES = int(ONSET_S * SAMPLE_RATE)
 POST_SAMPLES = STORE_SAMPLES - PRE_SAMPLES

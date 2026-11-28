@@ -1,7 +1,6 @@
 """Streaming framewise CNN scanning, without a DSP onset prerequisite."""
 from collections import deque
 
-import numpy as np
 import torch
 
 from . import DEFAULT_MODEL

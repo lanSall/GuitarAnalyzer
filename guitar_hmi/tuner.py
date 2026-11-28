@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow,
                               QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from .guitar import OPEN_MIDI, OPEN_NAMES, midi_to_hz, note_name, string_number
+from .resources import disconnect, on_app_quit
 from .ui import STYLE
 
 WINDOW_S = 0.25
@@ -158,6 +159,7 @@ class Needle(QWidget):
 class TunerWindow(QMainWindow):
     def __init__(self, source):
         super().__init__()
+        self._closed = False
         self.source = source
         self.n = int(WINDOW_S * source.sr)
         self._hz = deque(maxlen=5)
@@ -211,6 +213,7 @@ class TunerWindow(QMainWindow):
         self.setCentralWidget(central)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._quit_connection = on_app_quit(self.shutdown)
 
     def start(self):
         self.timer.stop()
@@ -247,6 +250,8 @@ class TunerWindow(QMainWindow):
             pass  # A disconnected interface must not prevent Restart or closing the tuner.
 
     def _tick(self):
+        if self._closed:
+            return
         total = self.source.ring.total
         if total == self._last_total:
             if time.monotonic() - self._last_audio_at > 1.0:
@@ -277,7 +282,14 @@ class TunerWindow(QMainWindow):
             self.input_status.setText("Audio is arriving, but the signal is quiet. Check input channel/gain or lower Minimum signal.")
         self.needle.set_reading(reading)
 
-    def closeEvent(self, event):
+    def shutdown(self):
+        if self._closed:
+            return
+        self._closed = True
+        disconnect(self._quit_connection)
         self.timer.stop()
         self._stop_input()
+
+    def closeEvent(self, event):
+        self.shutdown()
         super().closeEvent(event)

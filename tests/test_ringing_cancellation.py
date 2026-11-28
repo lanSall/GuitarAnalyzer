@@ -112,7 +112,14 @@ class CancellationPolicyTests(unittest.TestCase):
                          Path('models/experiments/pluck_cnn_v1.pt').exists(),'requires local weights')
     def test_new_factory_keeps_v3_and_uses_only_the_same_three_weights(self):
         from guitar_hmi.analyzer_options import make_analyzer,describe_analyzer
-        with patch('experiments.string_timbre.model.TimbrePredictor',side_effect=AssertionError('unpromoted weights')):
+        import torch
+        allowed = {Path(p).resolve() for p in ('models/string_model.pt',
+                    'models/experiments/context_notes.pt', 'models/experiments/pluck_cnn_v1.pt')}
+        load = torch.load
+        def only_active_weights(path, *args, **kwargs):
+            self.assertIn(Path(path).resolve(), allowed, 'unpromoted checkpoint loaded')
+            return load(path, *args, **kwargs)
+        with patch('torch.load',side_effect=only_active_weights):
             chosen = make_analyzer('cnn_plucks_v4',48000)
         previous = make_analyzer('cnn_plucks_v3',48000)
         self.assertIsInstance(chosen,RingingCancellationAnalyzer)

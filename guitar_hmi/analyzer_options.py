@@ -1,42 +1,93 @@
 """Shared analyzer selection for the monitor, review tool and launcher."""
 from pathlib import Path
+from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
 import hashlib
+from .records import Analyzer
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "models" / "string_model.pt"
 CONTEXT_MODEL = ROOT / "models" / "experiments" / "context_notes.pt"
 PLUCK_MODEL = ROOT / "models" / "experiments" / "pluck_cnn_v1.pt"
 DEFAULT_ANALYZER = "cnn_plucks_v6"
-ANALYZERS = {
-    "dsp": "DSP baseline",
-    "cnn_plucks_v6": "Main: attack-aware pitch + peak selection (v6)",
-    "cnn_plucks_v4": "Benchmark: pluck CNN + ringing cancellation (v4)",
-    "cnn_plucks_v5": "Experimental: sensitive pluck detection (v5)",
-    "trained": "Benchmark: original DSP pitch + trained string/chord models",
-    "cnn_context": "Experimental: before/after-context rescue",
-    "cnn_plucks": "Experimental: always-listening pluck CNN",
-    "cnn_plucks_v2": "Experimental: pluck CNN + context decisions",
-    "cnn_plucks_v3": "Experimental: pluck CNN + pitch agreement",
+
+
+@dataclass(frozen=True)
+class AnalyzerPreset:
+    label: str
+    entrypoint: str
+    checkpoints: tuple[Path, ...] = ()
+    picking_only: bool = False
+    continuous: bool = False
+    experimental: bool = False
+    metadata_profile: str | None = None
+    runtime_name: str | None = None
+    options: tuple[tuple[str, Any], ...] = ()
+    recipe: str | None = None
+    onset_threshold: float | None = None
+
+
+CONTINUOUS_CHECKPOINTS = (PLUCK_MODEL, MODEL, CONTEXT_MODEL)
+PRESETS = {
+    "dsp": AnalyzerPreset("DSP baseline", "guitar_hmi.analysis:DspAnalyzer"),
+    "cnn_plucks_v6": AnalyzerPreset(
+        "Main: attack-aware pitch + peak selection (v6)",
+        "experiments.attack_refinement.analyzer:AttackRefinementAnalyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True,
+        metadata_profile="cnn_plucks_v4", runtime_name="Attack-aware pitch + peak selection (v6)",
+        recipe="SELECTED_POLICY"),
+    "cnn_plucks_v4": AnalyzerPreset(
+        "Benchmark: pluck CNN + ringing cancellation (v4)",
+        "experiments.context_decisions.phase:RingingCancellationAnalyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True,
+        runtime_name="Pluck CNN + ringing cancellation (v4)"),
+    "cnn_plucks_v5": AnalyzerPreset(
+        "Experimental: sensitive pluck detection (v5)",
+        "experiments.context_decisions.phase:RingingCancellationAnalyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True, experimental=True,
+        metadata_profile="cnn_plucks_v4", runtime_name="EXPERIMENT: sensitive pluck detection (v5)",
+        onset_threshold=.6),
+    "trained": AnalyzerPreset(
+        "Benchmark: original DSP pitch + trained string/chord models",
+        "guitar_hmi.model_analyzer:ModelAnalyzer", (MODEL,)),
+    "cnn_context": AnalyzerPreset(
+        "Experimental: before/after-context rescue",
+        "experiments.context_notes.analyzer:ContextFallbackAnalyzer", (CONTEXT_MODEL, MODEL),
+        picking_only=True, experimental=True),
+    "cnn_plucks": AnalyzerPreset(
+        "Experimental: always-listening pluck CNN", "experiments.pluck_cnn.detector:make_analyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True, experimental=True,
+        options=(("threshold", .7),)),
+    "cnn_plucks_v2": AnalyzerPreset(
+        "Experimental: pluck CNN + context decisions",
+        "experiments.context_decisions.analyzer:SelectiveContextAnalyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True, experimental=True,
+        options=(("refine_strings", True),)),
+    "cnn_plucks_v3": AnalyzerPreset(
+        "Experimental: pluck CNN + pitch agreement",
+        "experiments.context_decisions.agreement:PitchAgreementAnalyzer",
+        CONTINUOUS_CHECKPOINTS, picking_only=True, continuous=True, experimental=True),
 }
-CONTINUOUS_ANALYZERS = frozenset({"cnn_plucks", "cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5", "cnn_plucks_v6"})
-PICKING_ANALYZERS = CONTINUOUS_ANALYZERS | {"cnn_context"}
+# Compatibility views for existing launchers, CLI choices and benchmark reports.
+ANALYZERS = {key: preset.label for key, preset in PRESETS.items()}
+CONTINUOUS_ANALYZERS = frozenset(key for key, preset in PRESETS.items() if preset.continuous)
+ADVANCED_ANALYZERS = frozenset(key for key, preset in PRESETS.items() if preset.experimental)
+PICKING_ANALYZERS = frozenset(key for key, preset in PRESETS.items() if preset.picking_only)
 # Migrate launcher preferences; retired names are not CLI aliases.
 RETIRED_ANALYZERS = {"cnn": "cnn_context", "cnn_soft": "cnn_context",
                     "cnn_repluck": "cnn_context", "specialists": "trained"}
 
 
-def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
+def describe_analyzer(analyzer: Analyzer, kind: str, model_path: str | Path | None = None,
+                      chords: str = "auto") -> dict[str, Any]:
     """Record the actual preset and checkpoint identities for review/evaluation."""
     selected_kind = kind
-    kind = "cnn_plucks_v4" if kind in ("cnn_plucks_v5", "cnn_plucks_v6") else kind
-    paths = [] if kind == "dsp" else [Path(model_path) if model_path else
-        {"cnn_context": CONTEXT_MODEL, "cnn_plucks": PLUCK_MODEL,
-         "cnn_plucks_v2": PLUCK_MODEL, "cnn_plucks_v3": PLUCK_MODEL,
-         "cnn_plucks_v4": PLUCK_MODEL}.get(kind, MODEL)]
-    if kind == "cnn_context":
-        paths.append(MODEL)
-    if kind in CONTINUOUS_ANALYZERS:
-        paths.extend([MODEL, CONTEXT_MODEL])
+    preset = PRESETS[kind]
+    kind = preset.metadata_profile or kind
+    paths = list(preset.checkpoints)
+    if paths and model_path:
+        paths[0] = Path(model_path)
     if kind == "trained" and analyzer.chords:
         from .model_analyzer import DEFAULT_CHORD_MODEL, DEFAULT_TEMPLATES
         paths.append(DEFAULT_CHORD_MODEL if analyzer.chords.label == "model" else DEFAULT_TEMPLATES)
@@ -96,55 +147,36 @@ def describe_analyzer(analyzer, kind, model_path=None, chords="auto"):
                 model_files=[dict(path=str(p.resolve()), sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths])
 
 
-def make_analyzer(kind, sr, model_path=None, chords="auto"):
+def make_analyzer(kind: str, sr: int, model_path: str | Path | None = None,
+                  chords: str = "auto") -> Analyzer:
     if kind in RETIRED_ANALYZERS:
         raise ValueError(f"Analyzer {kind} was retired; select {RETIRED_ANALYZERS[kind]} instead.")
-    if kind not in ANALYZERS:
+    if kind not in PRESETS:
         raise ValueError(f"Unknown analyzer: {kind}")
-    if kind == "cnn_plucks_v5":
-        analyzer = make_analyzer("cnn_plucks_v4", sr, model_path, chords)
-        analyzer.onsets.threshold = .6
-        analyzer.name = "EXPERIMENT: sensitive pluck detection (v5)"
-        return analyzer
-    if kind == "dsp":
-        from .analysis import DspAnalyzer
-        return DspAnalyzer(sr)
-    path = Path(model_path) if model_path else {
-        "cnn_context": CONTEXT_MODEL, "cnn_plucks": PLUCK_MODEL,
-        "cnn_plucks_v2": PLUCK_MODEL, "cnn_plucks_v3": PLUCK_MODEL,
-        "cnn_plucks_v4": PLUCK_MODEL, "cnn_plucks_v6": PLUCK_MODEL}.get(kind, MODEL)
-    if not path.exists():
+    preset = PRESETS[kind]
+    path = None
+    if preset.checkpoints:
+        path = Path(model_path) if model_path else preset.checkpoints[0]
+    if path is not None and not path.exists():
         raise ValueError(f"No model at {path}. Select another model or train this one first.")
-    if kind in PICKING_ANALYZERS:
+    if preset.picking_only:
         import torch
         torch.set_num_threads(4)
-    if kind == "cnn_plucks_v6":
-        from experiments.attack_refinement.analyzer import AttackRefinementAnalyzer,SELECTED_POLICY
-        analyzer = AttackRefinementAnalyzer(sr,path,**SELECTED_POLICY)
-        analyzer.name = "Attack-aware pitch + peak selection (v6)"
-        return analyzer
-    if kind == "cnn_plucks":
-        from experiments.pluck_cnn.detector import make_analyzer as make_pluck_analyzer
-        return make_pluck_analyzer(sr, path, threshold=.7)
-    if kind == "cnn_plucks_v2":
-        from experiments.context_decisions.analyzer import SelectiveContextAnalyzer
-        return SelectiveContextAnalyzer(sr, path, refine_strings=True)
-    if kind == "cnn_plucks_v3":
-        from experiments.context_decisions.agreement import PitchAgreementAnalyzer
-        return PitchAgreementAnalyzer(sr, path)
-    if kind == "cnn_plucks_v4":
-        from experiments.context_decisions.phase import RingingCancellationAnalyzer
-        analyzer = RingingCancellationAnalyzer(sr,path)
-        analyzer.name = "Pluck CNN + ringing cancellation (v4)"
-        return analyzer
-    if kind == "cnn_context":
-        from experiments.context_notes.analyzer import ContextFallbackAnalyzer
-        return ContextFallbackAnalyzer(sr, path)
-    from .model_analyzer import DEFAULT_CHORD_MODEL, DEFAULT_TEMPLATES, ModelAnalyzer
-    if chords == "model" and not DEFAULT_CHORD_MODEL.exists():
-        raise ValueError("No chord model; run Training/train_chords.py --save")
-    if chords == "fit" and not DEFAULT_TEMPLATES.exists():
-        raise ValueError("No chord templates; run Training/templates.py")
-    return ModelAnalyzer(sr, path,
-                         templates_path=DEFAULT_TEMPLATES if chords in ("auto", "fit") else None,
-                         chord_model_path=DEFAULT_CHORD_MODEL if chords in ("auto", "model") else None)
+    module_name, attribute = preset.entrypoint.split(":")
+    module = import_module(module_name)
+    build = getattr(module, attribute)
+    options = dict(getattr(module, preset.recipe)) if preset.recipe else dict(preset.options)
+    if kind == "trained":
+        from .model_analyzer import DEFAULT_CHORD_MODEL, DEFAULT_TEMPLATES
+        if chords == "model" and not DEFAULT_CHORD_MODEL.exists():
+            raise ValueError("No chord model; run Training/train_chords.py --save")
+        if chords == "fit" and not DEFAULT_TEMPLATES.exists():
+            raise ValueError("No chord templates; run Training/templates.py")
+        options.update(templates_path=DEFAULT_TEMPLATES if chords in ("auto", "fit") else None,
+                       chord_model_path=DEFAULT_CHORD_MODEL if chords in ("auto", "model") else None)
+    analyzer = build(sr, path, **options) if preset.checkpoints else build(sr, **options)
+    if preset.onset_threshold is not None:
+        analyzer.onsets.threshold = preset.onset_threshold
+    if preset.runtime_name:
+        analyzer.name = preset.runtime_name
+    return analyzer

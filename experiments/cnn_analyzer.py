@@ -1,5 +1,4 @@
 """Experimental live inference: DSP onsets, then shared CNN pitch and string."""
-import sys
 from collections import Counter, deque
 from pathlib import Path
 
@@ -7,11 +6,9 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "Training") not in sys.path:
-    sys.path.insert(0, str(ROOT / "Training"))
-from data import SAMPLE_RATE, ONSET_S, POST_S, STORE_SAMPLES, OPEN_MIDI
-from features import spectrogram, standardized_harmonics
-from predictor import StringPredictor
+from Training.data import SAMPLE_RATE, ONSET_S, POST_S, STORE_SAMPLES, OPEN_MIDI
+from Training.features import spectrogram, standardized_harmonics
+from Training.predictor import StringPredictor
 from guitar_hmi.analysis import (DspAnalyzer, SILENCE_DB, RESTRIKE_RISE_DB,
                                  FluxOnsetDetector, _spectrum, _level_db)
 from .attack_gate import attack_evidence, validate_repeat

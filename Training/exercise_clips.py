@@ -9,21 +9,23 @@ string and fret. Notes heard at the wrong pitch are skipped rather than guessed.
 dataset_ringing/, which Training.py reads along with the other datasets, so rerun this and
 retrain whenever exercises are added. Never score a model on takes it was trained on.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("exercise_clips")
+
 import argparse
 import csv
 import json
 import shutil
-import sys
 from pathlib import Path
 
-import numpy as np
 import soundfile as sf
 
-from data import ONSET_S
-from eval_exercises import align, replay_notes
+from .data import ONSET_S
+from .eval_exercises import align, replay_notes
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+
 from guitar_hmi.analysis import DspAnalyzer
 from guitar_hmi.exercises import midi_of
 

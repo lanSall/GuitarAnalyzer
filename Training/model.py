@@ -2,7 +2,7 @@
 import torch
 from torch import nn
 
-from data import OPEN_MIDI, midi_of
+from .data import OPEN_MIDI, midi_of
 
 
 class NoteNet(nn.Module):

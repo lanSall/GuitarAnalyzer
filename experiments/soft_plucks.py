@@ -7,7 +7,7 @@ import soundfile as sf
 import torch
 
 from .cnn_analyzer import CnnAnalyzer, ROOT
-from data import load_rows
+from Training.data import load_rows
 from guitar_hmi.sources import RingBuffer
 
 

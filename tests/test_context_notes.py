@@ -10,9 +10,9 @@ import torch
 
 from experiments.context_notes.model import ContextNet, context_features, ContextPredictor, FORMAT, SETTINGS
 from experiments.context_notes.data import split_sources, ContextMixer
-from features import log_filterbank
-from data import STORE_SAMPLES
-from model import Fretboard
+from Training.features import log_filterbank
+from Training.data import STORE_SAMPLES
+from Training.model import Fretboard
 
 
 class ContextTests(unittest.TestCase):

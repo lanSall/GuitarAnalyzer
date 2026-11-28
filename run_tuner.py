@@ -8,6 +8,8 @@ import sys
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('tuner')
     ap = argparse.ArgumentParser(description="Chromatic guitar tuner")
     ap.add_argument("--device", help="input device index or (partial) name")
     ap.add_argument("--channel", type=int, default=0,
@@ -33,11 +35,13 @@ def main():
     source = LiveSource(args.sr, device, args.channel)
     app = QApplication(sys.argv)
     window = TunerWindow(source)
-    window.resize(600, 540)
-    window.show()
-    window.start()
-    code = app.exec()
-    source.stop()
+    try:
+        window.resize(600, 540)
+        window.show()
+        window.start()
+        code = app.exec()
+    finally:
+        window.shutdown()
     sys.exit(code)
 
 

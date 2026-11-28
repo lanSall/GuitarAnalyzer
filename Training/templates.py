@@ -7,16 +7,18 @@ length) of one guitar group's clips at one string and fret. A position the group
 recorded borrows the nearest recorded fret on the same string, shifted by the fret difference;
 a string the group has no clips for at all uses the pooled templates of the other guitars.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("templates")
+
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np
 
-from data import ONSET_S, ROOT, SAMPLE_RATE, load_clips, load_rows
+from .data import ONSET_S, ROOT, SAMPLE_RATE, load_clips, load_rows
 
-sys.path.insert(0, str(ROOT))
-from guitar_hmi.chord_fit import POSITIONS, BandSpectrum, shift_frets  # noqa: E402
+from guitar_hmi.chord_fit import POSITIONS, BandSpectrum, shift_frets
 
 DEFAULT_PATH = ROOT / "models" / "chord_templates.npz"
 POOLED = "pooled"

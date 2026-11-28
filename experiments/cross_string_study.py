@@ -9,21 +9,8 @@ import torch
 from .cnn_analyzer import CnnAnalyzer, ROOT
 from .evaluate_fresh import select_takes, score_take, summarize
 from .evaluate_cnn_live import evaluate
-from eval_exercises import recorded_takes, check_training_overlap
-from features import N_FFT, HOP
-
-
-def new_energy_spectrogram(audio, bank, pre_samples, subtraction=.8):
-    """Suppress steady pre-onset FFT magnitudes; preserve the existing feature dimensions."""
-    window = torch.hann_window(N_FFT)
-    before = torch.stft(audio[:, :pre_samples], N_FFT, HOP, window=window,
-                        center=False, return_complex=True).abs().mean(dim=2)
-    after = torch.stft(audio[:, pre_samples:], N_FFT, HOP, window=window,
-                       center=False, return_complex=True).abs()
-    remaining = (after - subtraction * before[:, :, None]).clamp(min=0)
-    db = 20 * torch.log10(bank @ remaining + 1e-8)
-    db -= db.amax(dim=(1, 2), keepdim=True)
-    return (db.clamp(min=-80) / 80 + 1).unsqueeze(1)
+from Training.eval_exercises import recorded_takes, check_training_overlap
+from guitar_hmi.inference_features import new_energy_spectrogram
 
 
 class NewEnergyAnalyzer(CnnAnalyzer):

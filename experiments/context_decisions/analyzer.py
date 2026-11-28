@@ -3,8 +3,8 @@ from experiments.context_notes.analyzer import ContextAnalyzer, ContextFallbackA
 from experiments.context_notes import ROOT
 from experiments.pluck_cnn import DEFAULT_MODEL
 from experiments.pluck_cnn.detector import CnnPluckDetector
-from predictor import StringPredictor
-from data import OPEN_MIDI
+from Training.predictor import StringPredictor
+from Training.data import OPEN_MIDI
 from guitar_hmi.analysis import _level_db
 
 
@@ -40,9 +40,10 @@ class SelectiveContextAnalyzer(ContextFallbackAnalyzer):
     context_min_score = .8
     context_min_rise_db = 3.
 
-    def __init__(self, sr, pluck_path=DEFAULT_MODEL, *, refine_strings=False):
+    def __init__(self, sr, pluck_path=DEFAULT_MODEL, *, refine_strings=False, onset_detector=None):
         super().__init__(sr)
-        self.onsets = CnnPluckDetector(sr, pluck_path, threshold=.7)
+        self.onsets = (onset_detector if onset_detector is not None
+                       else CnnPluckDetector(sr, pluck_path, threshold=.7))
         self._review_cache = None
         self.refine_strings = refine_strings
 

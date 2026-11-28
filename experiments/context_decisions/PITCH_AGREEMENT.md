@@ -160,6 +160,9 @@ for this pickup, CPU or latency budget.
 
 ## Reproduction and artifacts
 
+The following historical command requires restoring the
+[archived attack-pitch source](../attack_pitch/README.md) into a separate checkout.
+For current presets, `run_benchmark.py` remains available without the archive.
 Use an unused report name:
 
 ```powershell

@@ -1,0 +1,3 @@
+# Optional Hugging Face dataset importer; install after requirements.txt.
+pyarrow
+requests

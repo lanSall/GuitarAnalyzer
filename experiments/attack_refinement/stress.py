@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from experiments.context_notes import ROOT
 from experiments.context_notes.data import split_sources
-from data import load_clips,SAMPLE_RATE,ONSET_S
+from Training.data import load_clips,SAMPLE_RATE,ONSET_S
 from guitar_hmi.analyzer_options import make_analyzer,describe_analyzer
 from guitar_hmi.sources import RingBuffer
 from experiments.evaluate_annotations import score_labels

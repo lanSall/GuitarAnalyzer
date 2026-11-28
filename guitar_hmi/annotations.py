@@ -3,22 +3,35 @@ import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import soundfile as sf
+from .records import AudioIdentity, PluckLabel
+from .file_io import atomic_write_bytes, file_hash, file_lock, json_bytes
 
 FORMAT = "guitar-attacks-v1"
+UNGUARDED = object()
 
 
-def audio_identity(path):
+class LabelConflictError(RuntimeError):
+    """An editor is attempting to replace a newer label revision."""
+
+
+def label_revision(payload):
+    return hashlib.sha256(json_bytes(payload)).hexdigest()
+
+
+def audio_identity(path: str | Path) -> AudioIdentity:
     path = Path(path)
     info = sf.info(path)
     if info.channels != 1 or info.frames <= 0:
         raise ValueError("Label a nonempty mono review recording")
     return dict(sample_rate=info.samplerate, samples=info.frames,
-                waveform_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                waveform_sha256=file_hash(path))
 
 
-def validate_labels(payload, identity, require_verified=False):
+def validate_labels(payload: dict[str, Any], identity: AudioIdentity,
+                    require_verified: bool = False) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("format") != FORMAT:
         raise ValueError("Unrecognized attack-label format")
     if any(payload.get(key) != value for key, value in identity.items()):
@@ -63,14 +76,22 @@ def validate_labels(payload, identity, require_verified=False):
     return payload
 
 
-def load_labels(audio_path, require_verified=False):
+def load_labels(audio_path: str | Path, require_verified: bool = False) -> dict[str, Any] | None:
+    return load_labels_with_revision(audio_path, require_verified)[0]
+
+
+def load_labels_with_revision(audio_path, require_verified=False):
+    """Validate and fingerprint the same snapshot, even if a writer replaces it."""
     path = Path(audio_path).parent / "annotations.json"
-    if not path.exists():
-        return None
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None, None
+    payload = json.loads(data)
     if isinstance(payload, dict) and payload.get("partition") == "holdout" and (path.parent/"analysis.json").exists():
         raise ValueError("This take already informed development; it cannot be an untouched holdout")
-    return validate_labels(payload, audio_identity(audio_path), require_verified)
+    return (validate_labels(payload, audio_identity(audio_path), require_verified),
+            hashlib.sha256(data).hexdigest())
 
 
 def saved_trim_source(audio_path, identity):
@@ -85,8 +106,10 @@ def saved_trim_source(audio_path, identity):
     return None
 
 
-def save_labels(audio_path, events, verified=False, no_notes=False, expected_hash=None,
-                partition="development", suggestion_runs=None, trim_source=None):
+def save_labels(audio_path: str | Path, events: list[PluckLabel], verified=False,
+                no_notes=False, expected_hash=None,
+                partition="development", suggestion_runs=None, trim_source=None,
+                *, expected_revision=UNGUARDED) -> dict[str, Any]:
     identity = audio_identity(audio_path)
     if expected_hash and identity["waveform_sha256"] != expected_hash:
         raise ValueError("The WAV changed while you were labeling it; reopen the recording")
@@ -108,13 +131,20 @@ def save_labels(audio_path, events, verified=False, no_notes=False, expected_has
         payload['trim_source'] = dict(trim_source)
     validate_labels(payload, identity)
     path = Path(audio_path).parent / "annotations.json"
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    with file_lock(path.with_name('.annotations.lock')):
+        revision = file_hash(path) if path.exists() else None
+        if expected_revision is not UNGUARDED and expected_revision != revision:
+            raise LabelConflictError('These labels were saved by another window. Your edits are kept in a '
+                                     'recovery draft. Reopen the recording to review the latest saved labels.')
+        # Check audio again under the save lock, after waiting for another writer.
+        if file_hash(audio_path) != identity['waveform_sha256']:
+            raise ValueError('The WAV changed while saving; reopen the recording.')
+        atomic_write_bytes(path, json_bytes(payload))
     return payload
 
 
-def match_times(expected, found, tolerance_s=.05):
+def match_times(expected: list[float], found: list[float], tolerance_s: float = .05
+                ) -> tuple[list[tuple[int, int | None]], list[int]]:
     """Maximize ordered matches within tolerance, then minimize timing error.
 
     Pitch and string never influence pairing. Returns expected/found index pairs

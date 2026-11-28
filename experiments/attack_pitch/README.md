@@ -1,35 +1,31 @@
-# Offline pitch-attack experiments
+# Attack-pitch research — archived
 
-This package contains the 2026-11-26 CPU training and diagnostic studies. Neither
-new pitch network is used by the launcher: real results were weaker than
-synthetic validation. See [comparison and next options](../context_decisions/PITCH_AGREEMENT.md).
-The selected policy is `context_decisions/agreement.py`.
+The learned attack-pitch networks did not improve real-playing results enough to
+replace the selected policy. Their source includes the old spectral-evidence
+prototype; the active helper remains in `context_decisions/agreement.py`.
 
-`train.py` uses synthetic sequences from original isolated clips, excludes
-exercise/review sources and a whole source session, checks exact training/validation
-hash separation and saves completed-epoch checkpoints. Both networks retain
-frequency position; the longer version uses155 ms future context. Training and
-validation generators are independent. Existing inference outputs are protected.
+Archived on November 28, 2026. The original source, guide and research-only tests
+are preserved byte-for-byte in [failed_models_20261128.zip](../archive/failed_models_20261128.zip),
+alongside the other rejected learned-model study. `MANIFEST.json` inside the ZIP
+records all 25 original file hashes and source commit
+`74e8b638683545d49b7f3dbffe81204fc339cd0a`. No weights, recordings or reports were removed.
 
-For a new run (the initial filenames are occupied):
+To reproduce an old study, use a **separate complete checkout at the manifest's
+source commit** (`74e8b63`), then extract the archive into it. This preserves the
+original flat Training imports; the current application uses package imports.
+The extraction restores the original experiment paths and tests;
+do not extract it into the active working copy unless deliberately restoring them.
+From the active checkout, replacing the destination below with that separate copy:
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.attack_pitch.train --long-context --out models/experiments/attack_pitch_trial2.pt --epochs 25 --steps 40 --batch-size 16 --threads 2
+python -m zipfile -e experiments/archive/failed_models_20261128.zip C:\path\to\separate\GuitarAnalyzer
 ```
 
-To resume an interrupted run, repeat its settings/output and add
-`--resume models/experiments/attack_pitch_trial2.checkpoint.pt`. Source manifests,
-architecture, total epochs and settings must match. Optimizer, schedule, best
-weights, history and both random states are saved. An interruption after a saved
-epoch reproduces the uninterrupted run; unsaved partial steps are replayed.
+Read the restored original README for training/evaluation commands. Supply the
+original local model/data/report artifacts separately. Historical NNLS probes also
+require SciPy; it is not an application dependency. For an exact historical source
+snapshot, use the manifest's source commit in that separate checkout.
 
-`screen.py`/`string_screen.py` supply verified attack times: classification
-diagnostics without detection/rejection. `evaluate.py` replays the complete
-pipeline and separates timed scores from chart-aligned regressions. `evidence.py`
-collects all raw candidates, including rejected/false proposals, without editing
-annotations. Reports cannot be overwritten.
-
-`dictionary.py` tests NNLS and template correlation and additionally requires
-SciPy. Live `cnn_plucks_v3` and trainers do not depend on SciPy; no package was
-installed. `spectral.py` is the original study implementation retained with its
-source archive; the exposed agreement policy has its own documented helper.
+Current v6/v4 inference, training of active models and accuracy benchmarks do not
+need this archive. The retained policy replays use `experiments/evaluation_inputs.py`
+for frozen input selection rather than importing an unsuccessful learned model.

@@ -5,6 +5,9 @@ The launcher's selected model is checked initially; check additional models to
 compare them. The benchmark uses single-note **Picking** for every model so
 their counts are comparable. It does not train models or change their weights.
 
+The launcher's **Show experimental models** checkbox controls its dropdown only.
+The benchmark still lists all retained presets for direct comparisons.
+
 Main v6 (`cnn_plucks_v6`) is the default when no explicit model is supplied.
 Previous-main v4 (`cnn_plucks_v4`) remains a selectable benchmark; saved launcher
 choices are preserved. The v6 promotion changes defaults/names, not predictions

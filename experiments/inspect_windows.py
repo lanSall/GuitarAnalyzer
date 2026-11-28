@@ -3,15 +3,14 @@ import json
 from pathlib import Path
 import hashlib
 
-import numpy as np
 import soundfile as sf
 import torch
 
 from .cnn_analyzer import ROOT
 from .compare_pitch import aligned_window
-from features import spectrogram
-from predictor import StringPredictor
-from data import midi_of
+from Training.features import spectrogram
+from Training.predictor import StringPredictor
+from Training.data import midi_of
 
 
 def main():

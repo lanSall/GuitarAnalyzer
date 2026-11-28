@@ -9,10 +9,10 @@ from torch import nn
 from . import ROOT, DEFAULT_MODEL
 from .model import ContextNet, context_features, FORMAT, SETTINGS
 from .data import ContextMixer, split_sources
-from data import training_manifest
-from features import log_filterbank
-from model import Fretboard
-from Training import atomic_save
+from Training.data import training_manifest
+from Training.features import log_filterbank
+from Training.model import Fretboard
+from Training.Training import atomic_save
 
 
 def validate(model, bank, batches, no_note):

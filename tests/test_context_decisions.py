@@ -93,7 +93,7 @@ class DecisionTests(unittest.TestCase):
 
     @unittest.skipUnless(Path("models/string_model.pt").exists(), "requires local shared weights")
     def test_second_string_view_preserves_strong_raw_predictions(self):
-        from predictor import StringPredictor
+        from Training.predictor import StringPredictor
         predictor = StringPredictor(Path("models/string_model.pt"))
         # D3 permits open D and A fret5. Strong raw evidence must be preserved.
         with patch.object(predictor, "string_probs", return_value={4:.95,5:.05}), \
@@ -103,7 +103,7 @@ class DecisionTests(unittest.TestCase):
 
     @unittest.skipUnless(Path("models/string_model.pt").exists(), "requires local shared weights")
     def test_alternative_view_masks_impossible_positions_and_requires_strong_evidence(self):
-        from predictor import StringPredictor
+        from Training.predictor import StringPredictor
         predictor = StringPredictor(Path("models/string_model.pt"))
         clip = np.zeros(16800, np.float32)
         with patch.object(predictor, "string_probs", return_value={3:.6,4:.4}), \

@@ -1,4 +1,8 @@
 """Compare selected guitar models on verified recordings or synthetic stress audio."""
+if __name__ == '__main__':
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('benchmark')
+
 import argparse
 from pathlib import Path
 import sys
@@ -9,6 +13,8 @@ from guitar_hmi.review_files import REVIEW_DIR
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('benchmark')
     if hasattr(sys.stdout,'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
     ap=argparse.ArgumentParser(description=__doc__)
@@ -56,8 +62,12 @@ def main():
     from guitar_hmi.benchmark_window import BenchmarkWindow
     app=QApplication(sys.argv)
     window=BenchmarkWindow(profiles,args.dir,args.source,args.partition,args.events,args.seed,args.tolerance_ms)
-    window.show()
-    sys.exit(app.exec())
+    try:
+        window.show()
+        code = app.exec()
+    finally:
+        window.shutdown()
+    sys.exit(code)
 
 
 if __name__=='__main__':

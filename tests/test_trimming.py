@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -26,7 +27,7 @@ def event(sample, uncertain=False):
                 fret=None if uncertain else 3, uncertain=uncertain)
 
 
-class TrimFileTests(unittest.TestCase):
+class TrimFileTests(QtTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -135,7 +136,7 @@ class TrimFileTests(unittest.TestCase):
         self.assert_source_unchanged()
 
 
-class TrimEditorTests(unittest.TestCase):
+class TrimEditorTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -210,7 +211,7 @@ class TrimEditorTests(unittest.TestCase):
             self.assertFalse(w._save_trimmed_copy())
         self.assertEqual(w.audio_path,self.source)
         self.assertEqual(w.events,self.events)
-        self.assertEqual({p.name:p.read_bytes() for p in self.source.parent.iterdir()},self.original)
+        self.assertEqual({p.name:p.read_bytes() for p in self.source.parent.iterdir() if p.is_file()},self.original)
 
     def test_saved_copy_becomes_current_with_fresh_history_and_resaves_in_place(self):
         w=self.w
@@ -243,7 +244,7 @@ class TrimEditorTests(unittest.TestCase):
         self.assertTrue(w._save())
         self.assertEqual(len(list(self.reviews.glob('*/audio.wav'))),1)
         self.assertEqual(load_labels(w.audio_path)['trim_source'],w.trim_source)
-        self.assertEqual({p.name:p.read_bytes() for p in self.source.parent.iterdir()},self.original)
+        self.assertEqual({p.name:p.read_bytes() for p in self.source.parent.iterdir() if p.is_file()},self.original)
 
     def test_detection_busy_disables_trim_and_cannot_change_its_audio(self):
         w=self.w

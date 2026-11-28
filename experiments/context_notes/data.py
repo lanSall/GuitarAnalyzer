@@ -2,7 +2,7 @@
 import torch
 
 from . import ROOT
-from data import SAMPLE_RATE, ONSET_S, STORE_SAMPLES, load_clips, load_rows
+from Training.data import SAMPLE_RATE, ONSET_S, STORE_SAMPLES, load_clips, load_rows
 
 LONG_SAMPLES = round(2.1 * SAMPLE_RATE)
 

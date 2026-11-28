@@ -4,7 +4,7 @@ import numpy as np
 from .agreement import PitchAgreementAnalyzer
 from .cancellation import cancel_ringing
 from experiments.pluck_cnn import DEFAULT_MODEL
-from data import OPEN_MIDI
+from Training.data import OPEN_MIDI
 
 
 class RingingCancellationAnalyzer(PitchAgreementAnalyzer):
@@ -13,8 +13,8 @@ class RingingCancellationAnalyzer(PitchAgreementAnalyzer):
     phase_min_score = .55
     phase_min_explained = .95
 
-    def __init__(self,sr,pluck_path=DEFAULT_MODEL):
-        super().__init__(sr,pluck_path)
+    def __init__(self,sr,pluck_path=DEFAULT_MODEL,*,onset_detector=None):
+        super().__init__(sr,pluck_path,onset_detector=onset_detector)
 
     def _review_string(self,clip,ring,onset,decision):
         if not decision['accepted']:

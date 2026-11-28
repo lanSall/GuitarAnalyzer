@@ -1,9 +1,8 @@
 """Known-time synthetic sequences from original isolated clips; no review audio."""
 import torch
-from torch.nn import functional as F
 
 from experiments.context_notes.data import split_sources
-from data import load_clips, ONSET_S
+from Training.data import load_clips, ONSET_S
 from .model import SR, HOP
 
 SECONDS = 1.6

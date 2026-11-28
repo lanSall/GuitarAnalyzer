@@ -6,6 +6,10 @@
 Real labeled strums (kind "chord" in labels.csv) are never trained on; they are scored after
 training when there are any. Training\\eval_chords.py compares this model with the template fitter.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("train_chords")
+
 import argparse
 import random
 import time
@@ -13,9 +17,9 @@ from pathlib import Path
 
 import torch
 
-from chords import (StrumMixer, chord_rows, frets_of, load_chord_clips, predict_shapes, save_chord_model,
+from .chords import (StrumMixer, chord_rows, frets_of, load_chord_clips, predict_shapes, save_chord_model,
                     score_shapes, train_chord_model)
-from data import ROOT, load_clips, load_rows
+from .data import ROOT, load_clips, load_rows
 
 DEFAULT_MODEL = ROOT / "models" / "chord_model.pt"
 

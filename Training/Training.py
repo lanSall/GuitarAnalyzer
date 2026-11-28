@@ -16,6 +16,10 @@ recordings by a second player, is the reserved test guitar: it is never trained 
 Exercise take 3 is excluded from training by default. --save writes an epoch checkpoint
 alongside the inference model; --resume restores it with the same options and total epochs.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("Training")
+
 import argparse
 import math
 import shutil
@@ -26,12 +30,12 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from augment import augment, spec_augment
-from data import (MAX_FRET, ROOT, TEST_GROUP, development_rows, load_clips, load_rows,
+from .augment import augment, spec_augment
+from .data import (MAX_FRET, ROOT, TEST_GROUP, development_rows, load_clips, load_rows,
                   midi_of, split_by_groups, take_half, training_manifest)
-from features import (FEATURE_S, N_HARMONIC_FEATURES, harmonic_stats, log_filterbank, spectrogram,
+from .features import (FEATURE_S, N_HARMONIC_FEATURES, harmonic_stats, log_filterbank, spectrogram,
                       standardized_harmonics)
-from model import Fretboard, NoteNet
+from .model import Fretboard, NoteNet
 
 METRICS = ("exact", "pitch", "string", "string_given_pitch")
 HEADINGS = {"exact": "exact", "pitch": "pitch", "string": "string", "string_given_pitch": "string if pitch ok"}

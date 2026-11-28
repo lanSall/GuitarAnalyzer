@@ -1,0 +1,54 @@
+name: Windows regression tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.14']
+    env:
+      QT_QPA_PLATFORM: offscreen
+      GUITAR_QT_TEST_DIAGNOSTICS: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements-cpu.lock.txt
+      - name: Prepare hash-locked CPU runtime
+        run: python bootstrap.py --prepare
+      - name: Source regression suite
+        shell: pwsh
+        run: |
+          .venv\Scripts\python.exe -X faulthandler -m unittest discover -v *> test-results.log
+          $testExit = $LASTEXITCODE
+          Get-Content test-results.log -Tail 60
+          exit $testExit
+      - name: Source-only diagnostics
+        run: .venv\Scripts\python.exe run_doctor.py --analyzer dsp --no-audio --output diagnostics.json
+      - name: Preserve test logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-python-${{ matrix.python }}
+          retention-days: 14
+          path: |
+            test-results.log
+            diagnostics.json
+            logs/setup-*.log*
+          if-no-files-found: warn

@@ -2,6 +2,7 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import unittest
+from tests.qt_support import QtTestCase
 import types
 from unittest.mock import patch
 
@@ -18,7 +19,7 @@ def tone(hz, db=-55, cents=0):
     return (10**(db/20)*np.sin(2*np.pi*hz*2**(cents/1200)*t)).astype(np.float32)
 
 
-class PitchTests(unittest.TestCase):
+class PitchTests(QtTestCase):
     def test_open_strings_are_accurate_independent_of_signal_level(self):
         for midi in OPEN_MIDI:
             hz = float(midi_to_hz(midi))
@@ -53,7 +54,7 @@ class FakeInput(AudioSource):
         self.started = False
 
 
-class TunerInputTests(unittest.TestCase):
+class TunerInputTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -117,7 +118,7 @@ class TunerInputTests(unittest.TestCase):
         self.assertEqual(len(self.w._hz), count)
 
 
-class InputRecoveryTests(unittest.TestCase):
+class InputRecoveryTests(QtTestCase):
     def _fake_sd(self, responsive):
         devices = [dict(index=0, name="Microphone (USB Audio CODEC)", max_input_channels=2, hostapi=0),
                    dict(index=1, name="Input (USB Audio CODEC)", max_input_channels=2, hostapi=1),

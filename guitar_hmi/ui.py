@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
 )
 
 from .analysis import MODES
+from .live_diagnostics import ProcessingStats, prune_detector_history
+from .resources import close_plot_widgets, disconnect, on_app_quit
 from .guitar import NUM_FRETS, OPEN_MIDI, OPEN_NAMES, midi_to_hz, note_name, string_number
 
 TAB_DIR = Path(__file__).resolve().parents[1] / "tabs"
@@ -315,6 +317,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.source = source
         self.analyzer = analyzer
+        self._closed = False
         self.setWindowTitle("Guitar String Monitor")
         self.setStyleSheet(STYLE)
         pg.setConfigOptions(antialias=True, background="#111827", foreground="#cbd5e1")
@@ -382,7 +385,8 @@ class MainWindow(QMainWindow):
         self._reset_layout()
         for key, action in zip(("Ctrl+1", "Ctrl+2", "Ctrl+3"), self.pane_actions[:3]):
             self._shortcut(key, action.trigger, plain=False)
-        QApplication.instance().focusChanged.connect(self._shortcut_focus)
+        self._focus_connection = QApplication.instance().focusChanged.connect(self._shortcut_focus)
+        self._quit_connection = on_app_quit(self.shutdown)
         for plot in (self.timeline, self.tab_plot):
             plot.getViewBox().sigRangeChangedManually.connect(lambda *_: self.follow.setChecked(False))
 
@@ -623,12 +627,20 @@ class MainWindow(QMainWindow):
 
     # ----------------------------------------------------------------- update
     def start(self):
+        self._processing_stats = ProcessingStats()
         self.source.start()
         self.source_label.setText(self.source.label)
         self.timer.start(TICK_MS)
 
     def _tick(self):
+        if self._closed:
+            return
+        started = time.perf_counter()
         frame = self.analyzer.process(self.source.ring)
+        if hasattr(self, '_processing_stats'):
+            self._processing_stats.add(time.perf_counter()-started, TICK_MS/1000,
+                                       getattr(self.analyzer, 'onsets', None))
+        prune_detector_history(self.analyzer, frame.time)
         now = frame.time
         self.fretboard.set_state(frame.strings, now, frame.events)
         self.meter.setValue(int(np.clip(frame.input_db + 60.0, 0, 60)))
@@ -704,6 +716,7 @@ class MainWindow(QMainWindow):
             try:
                 self.sheet.set_png(job.result())
             except Exception as exc:
+                self._stop_sheet_worker()
                 self.sheet_pool = False
                 self._log(f"Sheet music unavailable: {exc}", "#fbbf24")
         tab = self.analyzer.tab
@@ -768,10 +781,27 @@ class MainWindow(QMainWindow):
         while self.log.count() > 300:
             self.log.takeItem(self.log.count() - 1)
 
-    def closeEvent(self, event):
-        QApplication.instance().focusChanged.disconnect(self._shortcut_focus)
+    def _stop_sheet_worker(self):
+        pool, self.sheet_pool = self.sheet_pool, None
+        job, self.sheet_job = self.sheet_job, None
+        if job is not None:
+            job.cancel()
+        if pool:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    def shutdown(self):
+        if self._closed:
+            return
+        self._closed = True
         self.timer.stop()
-        self.source.stop()
-        if self.sheet_pool and self.sheet:
-            self.sheet_pool.shutdown(wait=False, cancel_futures=True)
+        disconnect(self._focus_connection)
+        disconnect(self._quit_connection)
+        try:
+            self.source.stop()
+        finally:
+            self._stop_sheet_worker()
+            close_plot_widgets(self)
+
+    def closeEvent(self, event):
+        self.shutdown()
         super().closeEvent(event)

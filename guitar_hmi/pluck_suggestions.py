@@ -2,15 +2,19 @@
 from bisect import bisect_left
 from datetime import datetime
 from uuid import uuid4
+from typing import Any, Callable
 
 import numpy as np
 
 from .analyzer_options import CONTINUOUS_ANALYZERS, DEFAULT_ANALYZER, describe_analyzer, make_analyzer
 from .sources import RingBuffer
+from .records import PluckLabel
 
 
-def suggest_plucks(audio, sr, progress=lambda value: None, cancelled=lambda: False,
-                   profile=DEFAULT_ANALYZER):
+def suggest_plucks(audio: np.ndarray, sr: int,
+                   progress: Callable[[int], None] = lambda value: None,
+                   cancelled: Callable[[], bool] = lambda: False,
+                   profile: str = DEFAULT_ANALYZER) -> dict[str, Any] | None:
     """Replay without hardware; retain attacks rejected by downstream note gates.
 
     Returns None on cancellation. Positions are optional model guesses. Original
@@ -57,7 +61,8 @@ def suggest_plucks(audio, sr, progress=lambda value: None, cancelled=lambda: Fal
         analyzer=identity, candidates=len(events)))
 
 
-def merge_suggestions(existing, proposed, sr):
+def merge_suggestions(existing: list[PluckLabel], proposed: list[PluckLabel], sr: int
+                      ) -> tuple[list[PluckLabel], int]:
     """Add candidates farther than 50 ms from a label, retaining every edit."""
     merged = sorted([dict(e) for e in existing], key=lambda e: e["sample"])
     samples = [e["sample"] for e in merged]

@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -41,7 +42,7 @@ class FakeStream:
         return output[:, 0]
 
 
-class AudioClockTests(unittest.TestCase):
+class AudioClockTests(QtTestCase):
     def test_slow_playback_uses_the_original_device_rate_and_maps_to_source_samples(self):
         for speed in (.25,.5,.75,1.,1.25,2.):
             with self.subTest(speed=speed), patch("guitar_hmi.audio_preview.sd.OutputStream",side_effect=FakeStream):
@@ -108,7 +109,7 @@ class AudioClockTests(unittest.TestCase):
         preview.close()
 
 
-class PlaybackBarTests(unittest.TestCase):
+class PlaybackBarTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -217,6 +218,9 @@ class PlaybackBarTests(unittest.TestCase):
         self.assertTrue(stream.closed)
         self.assertFalse(w._preview_timer.isActive())
         self.assertFalse(w._previewing)
+        # Closing releases the graph resources. Exercise output failure in a
+        # fresh dialog, as the user does when reopening the labeler.
+        self.w = w = AnnotationEditor(self.path, auto_suggest=False)
         with patch("guitar_hmi.audio_preview.sd.OutputStream", side_effect=sd.PortAudioError("output unavailable")), \
              patch("guitar_hmi.annotation_editor.QMessageBox.warning") as warning:
             w._listen()

@@ -459,7 +459,11 @@ class ReviewWindow(MainWindow):
                                       suggestion_profile=suggestions)
             trimmed = []
             editor.trimmed_copy_saved.connect(trimmed.append)
-            editor.exec()
+            try:
+                editor.exec()
+            finally:
+                editor.shutdown()
+                editor.deleteLater()
             if trimmed:
                 self.load_audio_file(trimmed[-1])
         except (OSError, ValueError, RuntimeError) as exc:
@@ -728,6 +732,8 @@ class ReviewWindow(MainWindow):
             self.status.setText(f"Recording… {self._tape_s():.1f} s")
 
     def _tick(self):
+        if self._closed:
+            return
         super()._tick()
         self._sync_waveform()
         position = min(self.play_source.pos/self.live.sr, self._tape_s()) if self.play_source else 0
@@ -758,6 +764,9 @@ class ReviewWindow(MainWindow):
                 self._refresh_buttons()
 
     def closeEvent(self, event):
+        if self._closed:
+            super().closeEvent(event)
+            return
         with self._tape_lock:
             self.capturing = False
         if not self._confirm_discard():
@@ -766,7 +775,15 @@ class ReviewWindow(MainWindow):
             self.status.setText(f"Recording paused. {self._tape_s():.1f} s on tape.")
             self._refresh_buttons()
             return
+        super().closeEvent(event)
+
+    def shutdown(self):
+        if self._closed:
+            return
+        with self._tape_lock:
+            self.capturing = False
         self.live.on_block = None
         self._stop_playback()
-        self.live.stop()
-        super().closeEvent(event)
+        if self.source is not self.live:
+            self.live.stop()
+        super().shutdown()

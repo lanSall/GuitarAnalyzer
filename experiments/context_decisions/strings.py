@@ -1,8 +1,8 @@
 """A second timbre view for uncertain same-pitch string choices."""
 import torch
 
-from experiments.cross_string_study import new_energy_spectrogram
-from features import standardized_harmonics
+from guitar_hmi.inference_features import new_energy_spectrogram
+from Training.features import standardized_harmonics
 
 
 def attack_string_review(predictor, clip, midi, minimum_score=.8):

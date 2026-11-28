@@ -13,6 +13,8 @@ from pathlib import Path
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('review')
     ap = argparse.ArgumentParser(description="Open, record, replay and save guitar review audio")
     ap.add_argument("--file", type=Path, help="open a WAV/FLAC recording (no microphone needed)")
     ap.add_argument("--cursor", type=float, default=0, help="initial listening cursor in recording seconds")
@@ -53,16 +55,19 @@ def main():
 
     app = QApplication(sys.argv)
     window = ReviewWindow(live, make_analyzer)
-    if args.file:
-        try:
-            window.load_audio_file(args.file)
-            window.listen_cursor.setValue(args.cursor)
-        except (OSError, ValueError, RuntimeError) as exc:
-            ap.error(str(exc))
-    window.resize(1400, 920)
-    window.show()
-    window.start()
-    code = app.exec()
+    try:
+        if args.file:
+            try:
+                window.load_audio_file(args.file)
+                window.listen_cursor.setValue(args.cursor)
+            except (OSError, ValueError, RuntimeError) as exc:
+                ap.error(str(exc))
+        window.resize(1400, 920)
+        window.show()
+        window.start()
+        code = app.exec()
+    finally:
+        window.shutdown()
     sys.exit(code)
 
 

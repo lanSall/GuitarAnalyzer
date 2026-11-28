@@ -5,6 +5,7 @@ import time
 from collections import deque
 
 import numpy as np
+from .resources import close_audio_stream
 
 from .guitar import OPEN_MIDI, VOICINGS, midi_to_hz, note_name, string_number, tab_string
 
@@ -436,10 +437,8 @@ class LiveSource(AudioSource):
         raise RuntimeError(f"Could not open live input: {last_error}\n{hint}") from last_error
 
     def stop(self):
-        if self._stream:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
+        stream, self._stream = self._stream, None
+        close_audio_stream(stream)
 
 
 class MemorySource(AudioSource):
@@ -488,13 +487,8 @@ class MemorySource(AudioSource):
 
     def stop(self):
         self._running = False
-        if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
-            self._stream = None
+        stream, self._stream = self._stream, None
+        close_audio_stream(stream)
         if self._thread:
             self._thread.join(timeout=1.0)
             self._thread = None

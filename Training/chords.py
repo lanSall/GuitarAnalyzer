@@ -10,19 +10,17 @@ the other way, 1 = high E).
 import csv
 import itertools
 import random
-import sys
 
 import numpy as np
 import torch
 from torch import nn
 
-from augment import augment
-from data import MAX_FRET, ROOT, SAMPLE_RATE, STORE_SAMPLES, load_audio
-from features import FEATURE_S, log_filterbank, spectrogram
+from .augment import augment
+from .data import MAX_FRET, SAMPLE_RATE, STORE_SAMPLES, load_audio
+from .features import FEATURE_S, log_filterbank, spectrogram
 
-sys.path.insert(0, str(ROOT))
-from guitar_hmi.chord_fit import playable  # noqa: E402
-from guitar_hmi.guitar import VOICINGS  # noqa: E402
+from guitar_hmi.chord_fit import playable
+from guitar_hmi.guitar import VOICINGS
 
 N_CLASSES = MAX_FRET + 2  # 0 = not sounding, 1 + fret
 FRET_COLUMNS = ["fret_E", "fret_A", "fret_D", "fret_G", "fret_B", "fret_e"]

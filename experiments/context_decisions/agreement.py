@@ -4,10 +4,10 @@ import torch
 
 from .analyzer import SelectiveContextAnalyzer
 from .strings import attack_string_review
-from experiments.cross_string_study import new_energy_spectrogram
+from guitar_hmi.inference_features import new_energy_spectrogram
 from experiments.pluck_cnn import DEFAULT_MODEL
-from data import OPEN_MIDI
-from features import standardized_harmonics
+from Training.data import OPEN_MIDI
+from Training.features import standardized_harmonics
 from guitar_hmi.analysis import _HarmonicBank, _spectrum, _multi_pitch, _level_db
 
 SR = 48000
@@ -73,8 +73,9 @@ class PitchAgreementAnalyzer(SelectiveContextAnalyzer):
     early_string_raw_limit = .95
     early_string_min_score = .85
 
-    def __init__(self, sr, pluck_path=DEFAULT_MODEL, *, use_agreement=True, use_early_strings=True):
-        super().__init__(sr, pluck_path, refine_strings=True)
+    def __init__(self, sr, pluck_path=DEFAULT_MODEL, *, use_agreement=True, use_early_strings=True,
+                 onset_detector=None):
+        super().__init__(sr, pluck_path, refine_strings=True, onset_detector=onset_detector)
         self.use_agreement = use_agreement
         self.use_early_strings = use_early_strings
 

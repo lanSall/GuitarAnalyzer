@@ -5,6 +5,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from pathlib import Path
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -21,7 +22,7 @@ def label(sample=9600, string=6, fret=3, uncertain=False):
     return dict(sample=sample, string=string, fret=fret, uncertain=uncertain)
 
 
-class LabelerWorkflowTests(unittest.TestCase):
+class LabelerWorkflowTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -223,11 +224,11 @@ class LabelerWorkflowTests(unittest.TestCase):
         self.w._select_row(0)
         self.w.time.setValue(.5)
         before = copy.deepcopy(self.w.events)
-        history = len(self.w._undo_stack)
+        history = len(self.w.history.undo_stack)
         with patch('guitar_hmi.annotation_editor.QMessageBox.warning'):
             self.w._update()
         self.assertEqual(self.w.events,before)
-        self.assertEqual(len(self.w._undo_stack),history)
+        self.assertEqual(len(self.w.history.undo_stack),history)
         self.assertTrue(self.w.verified.isChecked())
         self.assertFalse(self.w.dirty)
 

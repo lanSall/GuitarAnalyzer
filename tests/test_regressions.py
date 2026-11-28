@@ -2,10 +2,10 @@ r"""Run with .venv\Scripts\python.exe -m unittest discover -s tests -v."""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import sys
 import tempfile
 import threading
 import unittest
+from tests.qt_support import QtTestCase
 from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
@@ -16,11 +16,11 @@ import torch
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Training"))
-import Training as training
-from data import STORE_SAMPLES, development_rows
-from eval_exercises import check_training_overlap
-from features import harmonic_stats, log_filterbank
+
+from Training import Training as training
+from Training.data import STORE_SAMPLES, development_rows
+from Training.eval_exercises import check_training_overlap
+from Training.features import harmonic_stats, log_filterbank
 from guitar_hmi.analysis import DspAnalyzer
 from guitar_hmi.review import ReviewWindow
 from guitar_hmi.sources import AudioSource
@@ -41,7 +41,7 @@ class FakeLive(AudioSource):
         self._stream = None
 
 
-class ReviewTests(unittest.TestCase):
+class ReviewTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -114,7 +114,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(args[2][-2:], ["--regimen", "chords"])
 
 
-class TrainingTests(unittest.TestCase):
+class TrainingTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)

@@ -1,5 +1,9 @@
 # Review and save model tests
 
+Label saves now detect conflicts between windows and retain unsaved edits in
+separate recovery drafts. Use **Recover draft…** in the labeler to load a matching
+draft as unverified edits. See [label protection and recovery](reliability.md#conflicting-saves-and-recovery-drafts).
+
 Choose a Model in the launcher, then open **Review / record audio**. This combines the old Review recording and Play a recording tools.
 
 Choose **Main: attack-aware pitch + peak selection (v6)** (`cnn_plucks_v6`) for
@@ -11,6 +15,10 @@ for noncontinuous models use main v6. Suggestions remain drafts until checked;
 review audio is not automatically added to training.
 
 The former main is retained as **Benchmark: pluck CNN + ringing cancellation (v4)**.
+
+The launcher normally shows main v6, v4, the original trained benchmark and DSP.
+Use **Show experimental models** for earlier context/pluck presets; saved
+experimental selections remain available and are revealed automatically.
 Optional **Experimental: sensitive pluck detection (v5)** is also available. On the
 five verified Development takes, v5 and v6 tie at 92/96 positions with one extra;
 v4 has 89/96 with one extra. V6 was promoted after the owner's better live

@@ -8,11 +8,11 @@ import torch
 import numpy as np
 
 from experiments.context_notes import ROOT
-from experiments.attack_pitch.screen import source_files
+from experiments.evaluation_inputs import source_files
 from experiments.context_decisions.evaluate import timed
-from experiments.evaluate_fresh import select_takes, score_take, summarize
+from experiments.evaluate_fresh import score_take, summarize
 from experiments.evaluate_cnn_live import evaluate
-from eval_exercises import recorded_takes
+from Training.eval_exercises import recorded_takes
 from guitar_hmi.analyzer_options import make_analyzer,describe_analyzer
 from .analyzer import AttackRefinementAnalyzer
 

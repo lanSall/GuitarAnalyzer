@@ -57,8 +57,10 @@ repeats improved substantially, while rapid low-E repeats and changing notes sti
 fail. See [fresh validation results and limitations](experiments/FRESH_VALIDATION_20261126.md).
 The earlier 37/37 exercise result should not be treated as general accuracy.
 
-The Model dropdown contains main v6, the v4 and original trained benchmarks,
-DSP baseline, sensitive v5, and the earlier context/pluck v1–v3 experiments.
+The Model dropdown normally shows main v6, the v4 and original trained benchmarks,
+and DSP baseline. Enable **Show experimental models** to compare sensitive v5 and
+the earlier context/pluck v1–v3 experiments. Saved experimental choices remain
+selected and automatically reveal those options.
 All continuous/context CNN choices support Picking only. Select the original
 trained benchmark for Chords/Auto. Existing explicit choices remain saved;
 retired preset names migrate to their retained replacements.
@@ -99,7 +101,16 @@ playing. Review can replay a saved file without microphone hardware. Compare
 other retained presets through Accuracy benchmark; saved label suggestions are
 always drafts until a human checks them.
 
-Double-click **`Guitar Analyzer.bat`**. On first run it creates a Python virtual environment (`.venv`) and installs `requirements.txt`, then opens the launcher. Python 3.10 or newer is required.
+Double-click **`Guitar Analyzer.bat`** with standard **64-bit CPython 3.12, 3.13 or 3.14** installed (except 3.14.1). First setup creates `.venv` and installs the hash-locked Windows CPU runtime from `requirements-cpu.lock.txt`. Every launch checks installed versions; interrupted setup retries on the next launch. Matching environments are reused without reinstalling packages. Python 3.14.2 is the locally tested reference; the Windows test workflow targets 3.12 and 3.14.
+
+The normal installation excludes unused `torchvision` and the optional dataset
+importer packages. Before running `import_hf_dataset.py`, install its additions:
+
+```powershell
+python -m pip install -r requirements-import.txt
+```
+
+The launcher repairs missing or mismatched runtime packages to the lock. Optional research/importer packages are retained. `requirements.txt` lists direct dependencies; refreshing the reference lock is a deliberate maintenance action.
 
 Main v6 requires these three local checkpoints, which are deliberately gitignored:
 
@@ -114,6 +125,10 @@ matching checkpoints separately or train them using the linked training guides.
 DSP baseline remains usable without trained weights. Review/labeling details:
 [recording guide](docs/review-recordings.md).
 
+See [setup recovery, protected labels, diagnostics and the local demo](docs/reliability.md).
+The private demo ZIP includes the three checkpoints and one checked Development
+example, with file hashes. It is built locally and excluded from GitHub.
+
 The launcher lets you pick the audio input once, then start:
 
 - **Live monitor**: resizable fretboard, live tab and sheet music, with detected-pluck list, black activity/spectrum plots and event log in diagnostic tabs. Hold scrolling to inspect history while analysis continues; choose the visible time range or hide panels with Views. Each pluck flashes on the fretboard; `pluck ×2`, `×3`, etc. shows repeated detections. Space/F controls following, Ctrl+E exports all notes, F1 lists shortcuts.
@@ -125,6 +140,8 @@ The launcher lets you pick the audio input once, then start:
   separate synthetic stress suite. Inspect missed/extra/wrong notes by recording
   and string/fret, jump to mistakes in Review, and save JSON/CSV reports.
   [Benchmark guide](docs/accuracy-benchmark.md).
+- **Diagnostics**: save a local report of Python/package versions, checkpoint
+  hashes and available audio devices. Startup errors and tool output persist in `logs/`.
 
 Options in the launcher: **Model** and **Mode**. Main v6, v4/v5 and the earlier
 continuous/context CNNs force Picking. DSP and the original trained benchmark support:
@@ -255,6 +272,13 @@ flowchart TD
 
 Training uses PyTorch on the CPU. Datasets and trained models are not stored in the repository (see `.gitignore`); rebuild them locally.
 
+Rejected attack-pitch and conditional-string research, including their prototype
+DSP helpers and six research-only tests, is preserved in a
+[source archive](experiments/archive/failed_models_20261128.zip).
+[Restoration instructions](experiments/attack_pitch/README.md) preserve historical
+reproduction without keeping unsuccessful models in the active code tree.
+Current inference, model trainers and policy comparisons remain available.
+
 The shared note model commands below are complemented by the
 [context-model training guide](experiments/context_notes/README.md) and
 [continuous pluck training guide](experiments/pluck_cnn/README.md). V6 selects a
@@ -349,6 +373,24 @@ import_hf_dataset.py    Hugging Face dataset import
 sim_benchmark.py        DSP analyzer vs. simulator ground truth
 guitar_hmi/             monitor: analysis, model analyzer, chord fit, fingering, tab, UI, audio sources
 Training/               data loading, features, models, training and evaluation scripts
+```
+
+Training modules use explicit package imports. Both existing direct commands such
+as `python Training/Training.py --help` and `python -m Training.Training --help`
+are supported, including when the direct script is launched from another folder.
+Only direct-script compatibility needs a guarded path bootstrap; normal model
+imports leave Python's module search path unchanged.
+
+For maintenance, model definitions live in `guitar_hmi/analyzer_options.py`'s
+`PRESETS` registry. The labeler separates its layout, edit history and section
+listening into `annotation_layout.py`, `annotation_history.py` and
+`annotation_preview.py`; `records.py` documents existing JSON record types.
+Windows own and explicitly release their background/audio/graph resources.
+
+Run the regression suite from the project folder:
+
+```powershell
+python -m unittest discover -s tests
 ```
 
 **String numbering:** `labels.csv` and the training code use string 1 = high E to 6 = low E. Inside `guitar_hmi`, string index 0 = low E.

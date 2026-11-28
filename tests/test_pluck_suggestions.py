@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.qt_support import QtTestCase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -31,7 +32,7 @@ def result(events=None):
                 run=dict(id="test-run", analyzer=dict(kind="cnn_plucks", model_files=[])))
 
 
-class SuggestionTests(unittest.TestCase):
+class SuggestionTests(QtTestCase):
     def test_raw_candidates_include_rejected_notes_and_flush_final_attacks(self):
         audio = np.arange(48000, dtype=np.float32) / 48000
         original = audio.copy()
@@ -85,7 +86,7 @@ class SuggestionTests(unittest.TestCase):
                 self.assertEqual(output["events"],[])
 
 
-class SuggestionEditorTests(unittest.TestCase):
+class SuggestionEditorTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

@@ -1,29 +1,31 @@
-# Conditional string research — 2026-11-26
+# Conditional-string research — archived
 
-Separate local/uncommitted experiments for the remaining same-pitch string errors.
-The learned head did not transfer well to real playing and is not a launcher
-model. The useful waveform-cancellation path is exposed as `cnn_plucks_v4`;
-see [results, design and limitations](../context_decisions/RINGING_CANCELLATION.md).
+The learned conditional string head did not transfer well to real playing. Its
+source includes the old ringing-cancellation prototype; main v6 and the retained
+v4 benchmark use `context_decisions/cancellation.py` and `phase.py`.
 
-`train.py` extracts features through the frozen shared encoder, builds balanced
-ambiguous-position mixtures, trains a small conditional head and selects its
-policy on a fixed whole-source-session validation set. Review/exercise audio is
-excluded. Existing output models and incompatible caches are protected. Exact
-input hashes, encoder identity, optimizer/schedule, random states and best weights
-are saved. Default clip and feature caches are separate from original datasets.
+Archived on November 28, 2026. The original source, guide and research-only tests
+are preserved byte-for-byte in [failed_models_20261128.zip](../archive/failed_models_20261128.zip),
+alongside the other rejected learned-model study. `MANIFEST.json` inside the ZIP
+records all 25 original file hashes and source commit
+`74e8b638683545d49b7f3dbffe81204fc339cd0a`. No weights, recordings or reports were removed.
+
+To reproduce an old study, use a **separate complete checkout at the manifest's
+source commit** (`74e8b63`), then extract the archive into it. This preserves the
+original flat Training imports; the current application uses package imports.
+The extraction restores the original experiment paths and tests;
+do not extract it into the active working copy unless deliberately restoring them.
+From the active checkout, replacing the destination below with that separate copy:
 
 ```powershell
-.\.venv\Scripts\python.exe -m experiments.string_timbre.train --out models/experiments/string_timbre_trial2.pt --cache models/experiments/string_timbre_features_v1.pt --epochs 40 --threads 2
+python -m zipfile -e experiments/archive/failed_models_20261128.zip C:\path\to\separate\GuitarAnalyzer
 ```
 
-An interrupted run resumes with the same arguments plus
-`--resume models/experiments/string_timbre_trial2.checkpoint.pt`. Completed epochs
-resume exactly; incomplete steps are replayed. Output weights and source manifests
-must match their original encoder. No existing production weights are overwritten.
+Read the restored original README for training/evaluation commands. Supply the
+original local model/data/report artifacts separately. Historical NNLS probes also
+require SciPy; it is not an application dependency. For an exact historical source
+snapshot, use the manifest's source commit in that separate checkout.
 
-`screen.py` and `cancellation_screen.py` supply verified pitch/times for conditional
-diagnostics. `evaluate.py` replays complete live decisions and separates timed
-labels from chart alignment. `validate_cancellation.py` tests equivalent-pitch
-positions using held-source mixtures. These diagnostics are not independent
-generalization tests. `cancellation.py` retains the original trial implementation;
-the exposed helper/policy live in `context_decisions/cancellation.py` and `phase.py`.
+Current v6/v4 inference, training of active models and accuracy benchmarks do not
+need this archive. The retained policy replays use `experiments/evaluation_inputs.py`
+for frozen input selection rather than importing an unsuccessful learned model.

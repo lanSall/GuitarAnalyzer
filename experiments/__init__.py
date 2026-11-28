@@ -1,1 +1,1 @@
-"""Opt-in experiments; production entry points do not import this package."""
+"""Research tools and shared analyzer implementations used by main v6 and benchmarks."""

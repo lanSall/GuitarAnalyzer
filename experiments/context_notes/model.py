@@ -4,9 +4,9 @@ import torch
 from torch import nn
 
 from . import DEFAULT_MODEL
-from data import ONSET_S, POST_S, SAMPLE_RATE, STORE_SAMPLES, OPEN_MIDI
-from features import N_FFT, HOP, F_MIN, F_MAX, BANDS_PER_OCTAVE, log_filterbank
-from model import Fretboard
+from Training.data import ONSET_S, POST_S, SAMPLE_RATE, STORE_SAMPLES
+from Training.features import N_FFT, HOP, F_MIN, F_MAX, BANDS_PER_OCTAVE, log_filterbank
+from Training.model import Fretboard
 
 FORMAT = "before-after-notes-v1"
 SETTINGS = dict(sr=SAMPLE_RATE, onset=ONSET_S, post=POST_S, n_fft=N_FFT, hop=HOP,

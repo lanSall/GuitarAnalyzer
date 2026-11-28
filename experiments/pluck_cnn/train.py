@@ -10,8 +10,8 @@ from torch.nn import functional as F
 from . import ROOT, DEFAULT_MODEL
 from .model import FORMAT, SETTINGS, SR, HOP, FUTURE, PluckNet, features, filterbank, peak_frames
 from .data import SequenceMixer, split_sources
-from data import training_manifest
-from Training import atomic_save
+from Training.data import training_manifest
+from Training.Training import atomic_save
 from guitar_hmi.annotations import match_times
 
 

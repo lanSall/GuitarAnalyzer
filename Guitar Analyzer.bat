@@ -1,20 +1,16 @@
 @echo off
-rem Starts the Guitar Analyzer launcher; sets up the Python environment on first run.
+rem Setup is verified on every launch, including retries after an interrupted install.
 cd /d "%~dp0"
-if not exist ".venv\Scripts\pythonw.exe" (
-    echo First run: creating the Python environment. This takes a minute...
-    python -m venv .venv || goto :nopython
-    ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt || goto :failed
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" bootstrap.py %*
+) else (
+    python bootstrap.py %*
 )
-start "" ".venv\Scripts\pythonw.exe" launcher.py
-exit /b 0
-
-:nopython
-echo Python 3.10 or newer is required: https://www.python.org/downloads/
-pause
-exit /b 1
+if errorlevel 1 goto :failed
+exit /b
 
 :failed
-echo Installing the required packages failed. Check your internet connection and try again.
+echo Setup failed. Use 64-bit CPython 3.12, 3.13 or 3.14, except 3.14.1.
+echo See logs\setup-*.log for details. Correct the problem and launch again to retry.
 pause
 exit /b 1

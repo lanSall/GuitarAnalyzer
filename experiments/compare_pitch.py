@@ -5,7 +5,6 @@ No training, production model writes, or changes to live detection.
 """
 import argparse
 import json
-import sys
 import time
 from pathlib import Path
 
@@ -13,11 +12,11 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Training"))
-from data import ONSET_S, SAMPLE_RATE, STORE_SAMPLES, load_rows, load_audio, midi_of
-from features import spectrogram
-from predictor import StringPredictor
-from eval_exercises import recorded_takes, replay_notes, align, check_training_overlap
+
+from Training.data import ONSET_S, SAMPLE_RATE, STORE_SAMPLES, load_rows, load_audio, midi_of
+from Training.features import spectrogram
+from Training.predictor import StringPredictor
+from Training.eval_exercises import recorded_takes, replay_notes, align, check_training_overlap
 from guitar_hmi.analysis import DspAnalyzer, detect_pitches, ANALYSIS_WINDOW_S, PRE_ONSET_S
 from guitar_hmi.guitar import note_name
 

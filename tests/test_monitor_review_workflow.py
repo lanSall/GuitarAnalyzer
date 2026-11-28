@@ -2,6 +2,7 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import unittest
+from tests.qt_support import QtTestCase
 from unittest.mock import patch
 
 import numpy as np
@@ -14,11 +15,11 @@ from guitar_hmi.recording_waveform import RecordingWaveform
 from guitar_hmi.review import ReviewWindow
 from guitar_hmi.sources import MemorySource
 from guitar_hmi.ui import MainWindow
-from test_annotation_playback import FakeStream
-from test_review_audio import FakeInput
+from tests.test_annotation_playback import FakeStream
+from tests.test_review_audio import FakeInput
 
 
-class InspectionTests(unittest.TestCase):
+class InspectionTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -91,7 +92,7 @@ class InspectionTests(unittest.TestCase):
         wave.close()
 
 
-class ReviewInspectionTests(unittest.TestCase):
+class ReviewInspectionTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

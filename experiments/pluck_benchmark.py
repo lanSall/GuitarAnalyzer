@@ -7,8 +7,7 @@ import numpy as np
 import torch
 
 from .cnn_analyzer import CnnAnalyzer, ROOT
-from .soft_plucks import mixes
-from data import load_rows
+from Training.data import load_rows
 import soundfile as sf
 from guitar_hmi.sources import RingBuffer
 from guitar_hmi.analysis import FluxOnsetDetector

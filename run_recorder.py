@@ -9,6 +9,8 @@ import sys
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('recorder')
     ap = argparse.ArgumentParser(description="Record labeled training clips")
     ap.add_argument("--source", choices=["live", "sim"], default="live")
     ap.add_argument("--device", help="input device index or (partial) name")
@@ -36,14 +38,18 @@ def main():
 
     app = QApplication(sys.argv)
     window = RecorderWindow(source, args.out)
-    if args.regimen != "clips":
-        window.tabs.setCurrentIndex(1)
-        panel = window.exercise_recorder
-        panel.regimen.setCurrentIndex(panel.regimen.findData(args.regimen))
-    window.resize(1400, 900)
-    window.show()
-    window.start()
-    sys.exit(app.exec())
+    try:
+        if args.regimen != "clips":
+            window.tabs.setCurrentIndex(1)
+            panel = window.exercise_recorder
+            panel.regimen.setCurrentIndex(panel.regimen.findData(args.regimen))
+        window.resize(1400, 900)
+        window.show()
+        window.start()
+        code = app.exec()
+    finally:
+        window.shutdown()
+    sys.exit(code)
 
 
 if __name__ == "__main__":

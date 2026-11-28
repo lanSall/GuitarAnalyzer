@@ -99,7 +99,7 @@ class AgreementTests(unittest.TestCase):
 
     @unittest.skipUnless(Path('models/string_model.pt').exists(), 'requires local weights')
     def test_early_view_masks_impossible_strings_and_rejects_uncertain_alternatives(self):
-        from predictor import StringPredictor
+        from Training.predictor import StringPredictor
         predictor = StringPredictor(Path('models/string_model.pt'))
         clip = np.zeros(16800,np.float32)
         with patch.object(predictor,'string_probs',return_value={3:.89,4:.11}), \

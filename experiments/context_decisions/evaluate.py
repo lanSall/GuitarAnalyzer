@@ -19,7 +19,7 @@ from experiments.evaluate_fresh import select_takes, score_take, summarize
 from guitar_hmi.annotations import load_labels
 from guitar_hmi.sources import RingBuffer
 from guitar_hmi.analyzer_options import make_analyzer as selected_analyzer, describe_analyzer
-from eval_exercises import recorded_takes
+from Training.eval_exercises import recorded_takes
 
 
 FACTORIES = {

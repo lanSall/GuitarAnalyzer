@@ -15,6 +15,7 @@ from .benchmark import (BenchmarkCancelled, REPORT_DIR, export_errors, run_bench
                         save_report, scan_recordings)
 from .review_files import REVIEW_DIR
 from .ui import STYLE
+from .resources import disconnect, on_app_quit
 
 
 class BenchmarkWorker(QThread):
@@ -67,6 +68,8 @@ class BenchmarkWindow(QWidget):
     def __init__(self, profiles=None, directory=REVIEW_DIR, source='verified', partition='development',
                  events=24, seed=1, tolerance_ms=50):
         super().__init__()
+        self._closed = False
+        self._quit_connection = on_app_quit(self.shutdown)
         self.worker = None
         self.report = None
         self.report_path = None
@@ -107,17 +110,25 @@ class BenchmarkWindow(QWidget):
         source_row.addWidget(self.source,1)
         source_row.addWidget(QLabel('Match within ±'))
         self.tolerance = QSpinBox()
-        self.tolerance.setRange(1,250);self.tolerance.setValue(tolerance_ms);self.tolerance.setSuffix(' ms')
+        self.tolerance.setRange(1,250)
+        self.tolerance.setValue(tolerance_ms)
+        self.tolerance.setSuffix(' ms')
         self.tolerance.setToolTip('Predictions are paired to labels by time only, without using pitch or string.')
         source_row.addWidget(self.tolerance)
         data_layout.addLayout(source_row)
         self.pages = QStackedWidget()
-        real = QWidget();real_layout=QVBoxLayout(real);real_layout.setContentsMargins(0,0,0,0)
+        real = QWidget()
+        real_layout=QVBoxLayout(real)
+        real_layout.setContentsMargins(0,0,0,0)
         folder_row = QHBoxLayout()
         self.directory = QLineEdit(str(directory))
         folder_row.addWidget(self.directory,1)
-        browse = QPushButton('Browse…');browse.clicked.connect(self._browse);folder_row.addWidget(browse)
-        self.scan_btn = QPushButton('Scan');self.scan_btn.clicked.connect(self._scan);folder_row.addWidget(self.scan_btn)
+        browse = QPushButton('Browse…')
+        browse.clicked.connect(self._browse)
+        folder_row.addWidget(browse)
+        self.scan_btn = QPushButton('Scan')
+        self.scan_btn.clicked.connect(self._scan)
+        folder_row.addWidget(self.scan_btn)
         real_layout.addLayout(folder_row)
         partition_row = QHBoxLayout()
         self.partition = QComboBox()
@@ -125,19 +136,28 @@ class BenchmarkWindow(QWidget):
         self.partition.addItem('Holdout — final check only','holdout')
         self.partition.setCurrentIndex(self.partition.findData(partition))
         partition_row.addWidget(self.partition,1)
-        all_btn=QPushButton('Select all');all_btn.clicked.connect(lambda:self._check_takes(True))
-        none_btn=QPushButton('Clear selection');none_btn.clicked.connect(lambda:self._check_takes(False))
-        partition_row.addWidget(all_btn);partition_row.addWidget(none_btn)
+        all_btn=QPushButton('Select all')
+        all_btn.clicked.connect(lambda:self._check_takes(True))
+        none_btn=QPushButton('Clear selection')
+        none_btn.clicked.connect(lambda:self._check_takes(False))
+        partition_row.addWidget(all_btn)
+        partition_row.addWidget(none_btn)
         real_layout.addLayout(partition_row)
         self.takes = QListWidget()
         self.takes.setMinimumHeight(75)
         real_layout.addWidget(self.takes,1)
-        self.scan_status = QLabel();self.scan_status.setWordWrap(True)
+        self.scan_status = QLabel()
+        self.scan_status.setWordWrap(True)
         real_layout.addWidget(self.scan_status)
         self.pages.addWidget(real)
-        simulated = QWidget();synthetic_layout=QFormLayout(simulated)
-        self.events = QSpinBox();self.events.setRange(6,200);self.events.setValue(events)
-        self.seed = QSpinBox();self.seed.setRange(0,2147483647);self.seed.setValue(seed)
+        simulated = QWidget()
+        synthetic_layout=QFormLayout(simulated)
+        self.events = QSpinBox()
+        self.events.setRange(6,200)
+        self.events.setValue(events)
+        self.seed = QSpinBox()
+        self.seed.setRange(0,2147483647)
+        self.seed.setValue(seed)
         synthetic_layout.addRow('Plucks per scenario',self.events)
         synthetic_layout.addRow('Repeatable seed',self.seed)
         synthetic_note=QLabel('Normal • soft • fast string changes • repeated notes • ringing strings • quiet\n\n'
@@ -165,15 +185,30 @@ class BenchmarkWindow(QWidget):
                             'Exact positions include missed notes in the denominator; extras are counted separately.')
         self.notes.setWordWrap(True)
         root.addWidget(self.notes)
-        self.progress = QProgressBar();self.progress.setRange(0,100);root.addWidget(self.progress)
-        self.status = QLabel('Ready');self.status.setWordWrap(True);root.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setRange(0,100)
+        root.addWidget(self.progress)
+        self.status = QLabel('Ready')
+        self.status.setWordWrap(True)
+        root.addWidget(self.status)
         buttons=QHBoxLayout()
-        self.run_btn=QPushButton('Run benchmark');self.run_btn.clicked.connect(self._start);buttons.addWidget(self.run_btn)
-        self.cancel_btn=QPushButton('Cancel run');self.cancel_btn.clicked.connect(self._cancel);buttons.addWidget(self.cancel_btn)
-        self.open_btn=QPushButton('Review selected mistake');self.open_btn.clicked.connect(self._open_take);buttons.addWidget(self.open_btn)
-        self.export_btn=QPushButton('Export mistakes CSV…');self.export_btn.clicked.connect(self._export);buttons.addWidget(self.export_btn)
-        self.folder_btn=QPushButton('Open report folder');self.folder_btn.clicked.connect(self._open_report_folder);buttons.addWidget(self.folder_btn)
-        buttons.addStretch();root.addLayout(buttons)
+        self.run_btn=QPushButton('Run benchmark')
+        self.run_btn.clicked.connect(self._start)
+        buttons.addWidget(self.run_btn)
+        self.cancel_btn=QPushButton('Cancel run')
+        self.cancel_btn.clicked.connect(self._cancel)
+        buttons.addWidget(self.cancel_btn)
+        self.open_btn=QPushButton('Review selected mistake')
+        self.open_btn.clicked.connect(self._open_take)
+        buttons.addWidget(self.open_btn)
+        self.export_btn=QPushButton('Export mistakes CSV…')
+        self.export_btn.clicked.connect(self._export)
+        buttons.addWidget(self.export_btn)
+        self.folder_btn=QPushButton('Open report folder')
+        self.folder_btn.clicked.connect(self._open_report_folder)
+        buttons.addWidget(self.folder_btn)
+        buttons.addStretch()
+        root.addLayout(buttons)
         self.source.currentIndexChanged.connect(self._source_changed)
         self.partition.currentIndexChanged.connect(self._scan)
         self.directory.textChanged.connect(lambda: (self.takes.clear(),self.scan_status.setText('Press Scan to list this folder.')))
@@ -188,7 +223,8 @@ class BenchmarkWindow(QWidget):
     def _browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose review recordings',self.directory.text())
         if path:
-            self.directory.setText(path);self._scan()
+            self.directory.setText(path)
+            self._scan()
 
     def _check_takes(self, checked):
         for i in range(self.takes.count()):
@@ -200,8 +236,10 @@ class BenchmarkWindow(QWidget):
             scanned=scan_recordings(self.directory.text(),self.partition.currentData())
             for take in scanned['takes']:
                 item=QListWidgetItem(f'{take["name"]} · {take["plucks"]} plucks · {take["duration_s"]:.1f} s')
-                item.setData(Qt.UserRole,take['path']);item.setToolTip(take['path'])
-                item.setFlags(item.flags() | Qt.ItemIsUserCheckable);item.setCheckState(Qt.Checked)
+                item.setData(Qt.UserRole,take['path'])
+                item.setToolTip(take['path'])
+                item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Checked)
                 self.takes.addItem(item)
             self.scan_status.setText(f'{len(scanned["takes"])} verified takes · {len(scanned["skipped"])} draft/other partition skipped · '
                 f'{len(scanned["invalid"])} invalid. Exact duplicate audio counts once.')
@@ -238,11 +276,15 @@ class BenchmarkWindow(QWidget):
 
     @Slot(int,str)
     def _progress(self, percent, text):
-        self.progress.setValue(percent);self.status.setText(text)
+        self.progress.setValue(percent)
+        self.status.setText(text)
 
     @Slot(object,object)
     def _ready(self, report, saved):
-        self.report=report;self.report_path=saved[0]
+        if self._closed:
+            return
+        self.report=report
+        self.report_path=saved[0]
         self._display(report)
         self.status.setText(f'Saved report: {self.report_path}' if self.report_path else
             f'Results complete, but report save failed: {saved[1]}')
@@ -283,7 +325,9 @@ class BenchmarkWindow(QWidget):
 
     def _sync_buttons(self):
         busy=self.worker is not None
-        self.config.setEnabled(not busy);self.run_btn.setEnabled(not busy);self.cancel_btn.setEnabled(busy)
+        self.config.setEnabled(not busy)
+        self.run_btn.setEnabled(not busy)
+        self.cancel_btn.setEnabled(busy)
         mistake=self._selected_mistake()
         self.open_btn.setEnabled(not busy and bool(mistake and mistake['file']))
         self.export_btn.setEnabled(not busy and self.report is not None)
@@ -291,14 +335,19 @@ class BenchmarkWindow(QWidget):
 
     def _cancel(self):
         if self.worker is not None:
-            self.worker.requestInterruption();self.cancel_btn.setEnabled(False)
+            self.worker.requestInterruption()
+            self.cancel_btn.setEnabled(False)
             self.status.setText('Cancelling benchmark…')
 
     @Slot()
     def _finished(self):
+        if self.worker is None:
+            return
         # finished is emitted before native thread cleanup; join before closing Qt.
         self.worker.wait()
-        self.worker.deleteLater();self.worker=None;self._sync_buttons()
+        self.worker.deleteLater()
+        self.worker=None
+        self._sync_buttons()
         if self._close_when_done:
             self.close()
 
@@ -327,6 +376,20 @@ class BenchmarkWindow(QWidget):
 
     def closeEvent(self,event):
         if self.worker is not None:
-            self._close_when_done=True;self._cancel();event.ignore()
+            self._close_when_done=True
+            self._cancel()
+            event.ignore()
         else:
+            self.shutdown()
             super().closeEvent(event)
+
+    def shutdown(self):
+        if self._closed:
+            return
+        self._closed = True
+        disconnect(self._quit_connection)
+        worker, self.worker = self.worker, None
+        if worker is not None:
+            worker.requestInterruption()
+            worker.wait()
+            worker.deleteLater()

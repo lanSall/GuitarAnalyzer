@@ -1,11 +1,15 @@
 """Guitar Analyzer start-up window: pick the audio input once, launch any tool."""
+if __name__ == '__main__':
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('launcher')
+
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,7 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from guitar_hmi.ui import STYLE
-from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, PICKING_ANALYZERS, RETIRED_ANALYZERS
+from guitar_hmi.analyzer_options import (ANALYZERS, ADVANCED_ANALYZERS, DEFAULT_ANALYZER,
+                                       PICKING_ANALYZERS, RETIRED_ANALYZERS)
 
 ROOT = Path(__file__).resolve().parent
 DATASET = ROOT / "dataset"
@@ -104,6 +109,11 @@ class Launcher(QMainWindow):
         selected = self.settings.value("analyzer", previous)
         selected = RETIRED_ANALYZERS.get(selected, selected)
         self.model_choice.setCurrentIndex(max(0, self.model_choice.findData(selected)))
+        self.advanced_models = QCheckBox("Show experimental models")
+        self.advanced_models.setChecked(selected in ADVANCED_ANALYZERS or
+                                       self.settings.value("show_experimental_models", "false") == "true")
+        self.advanced_models.setToolTip("Show earlier model presets for comparison. Turning this off "
+                                       "while using one selects Main v6.")
         self.model_choice.setToolTip("Main v6 is recommended for single-note Picking, with 250 ms of post-attack audio. "
                                        "V4 remains available as a benchmark; the original trained model also supports chords. "
                                        "Other experimental choices remain available for comparison.")
@@ -119,13 +129,27 @@ class Launcher(QMainWindow):
         model_row = QHBoxLayout()
         model_row.addWidget(QLabel("Model"))
         model_row.addWidget(self.model_choice, 1)
+        model_row.addWidget(self.advanced_models)
         # Put model selection on its own row so device names remain readable.
         layout.addLayout(model_row)
         self.model_choice.currentIndexChanged.connect(self._sync_model_mode)
+        self.advanced_models.toggled.connect(self._show_experimental_models)
+        self._show_experimental_models(self.advanced_models.isChecked())
         self._sync_model_mode()
         return box
 
+    def _show_experimental_models(self, show):
+        if not show and self.model_choice.currentData() in ADVANCED_ANALYZERS:
+            self.model_choice.setCurrentIndex(self.model_choice.findData(DEFAULT_ANALYZER))
+        for index in range(self.model_choice.count()):
+            hidden = not show and self.model_choice.itemData(index) in ADVANCED_ANALYZERS
+            self.model_choice.view().setRowHidden(index, hidden)
+            self.model_choice.model().item(index).setEnabled(not hidden)
+        self.settings.setValue("show_experimental_models", "true" if show else "false")
+
     def _sync_model_mode(self):
+        if self.model_choice.currentData() in ADVANCED_ANALYZERS:
+            self.advanced_models.setChecked(True)
         experimental = self.model_choice.currentData() in PICKING_ANALYZERS
         if experimental and self.mode.isEnabled():
             self._regular_mode = self.mode.currentData()
@@ -146,6 +170,7 @@ class Launcher(QMainWindow):
             ("Record training data", "Notes, chords, mistakes, let-ring, soft/fast validation and repeated notes", self.record_live),
             ("Try the recorder with the simulator", "A simulated player follows the prompts", self.record_sim),
             ("Accuracy benchmark", "Compare models on verified recordings or synthetic stress tests", self.benchmark),
+            ("Diagnostics", "Save setup, checkpoint and audio-device details to a local report", self.diagnostics),
             ("Open dataset folder", "Clips, labels.csv and full session recordings", self.open_dataset),
             ("Create desktop shortcut", "Start Guitar Analyzer from your desktop", self.create_shortcut),
         ]
@@ -258,6 +283,9 @@ class Launcher(QMainWindow):
     def benchmark(self):
         self._run("Benchmark", "run_benchmark.py", ["--analyzer", self.model_choice.currentData()])
 
+    def diagnostics(self):
+        self._run('Diagnostics', 'run_doctor.py', ['--analyzer', self.model_choice.currentData()])
+
     def open_dataset(self):
         DATASET.mkdir(exist_ok=True)
         os.startfile(DATASET)
@@ -307,6 +335,8 @@ class Launcher(QMainWindow):
 
 
 def main():
+    from guitar_hmi.diagnostics import initialize_logging
+    initialize_logging('launcher')
     os.chdir(ROOT)
     app = QApplication(sys.argv)
     window = Launcher()

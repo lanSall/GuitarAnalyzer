@@ -11,7 +11,7 @@ from .analyzer import ContextAnalyzer, ContextFallbackAnalyzer
 from experiments.evaluate_fresh import select_takes, score_take, summarize
 from experiments.evaluate_cnn_live import evaluate
 from experiments.cnn_analyzer import CnnAnalyzer
-from eval_exercises import recorded_takes, check_training_overlap
+from Training.eval_exercises import recorded_takes, check_training_overlap
 
 
 def main():

@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 import sounddevice as sd
+from .resources import close_audio_stream
 
 
 class AudioPreview:
@@ -66,13 +67,4 @@ class AudioPreview:
 
     def close(self):
         stream, self.stream = self.stream, None
-        if stream is not None:
-            try:
-                stream.abort()
-            except (OSError, RuntimeError, sd.PortAudioError):
-                pass
-            finally:
-                try:
-                    stream.close()
-                except (OSError, RuntimeError, sd.PortAudioError):
-                    pass
+        close_audio_stream(stream, abort=True)

@@ -2,7 +2,7 @@
 import numpy as np
 from . import DEFAULT_MODEL
 from .model import ContextPredictor
-from data import SAMPLE_RATE, ONSET_S, POST_S
+from Training.data import SAMPLE_RATE, ONSET_S, POST_S
 from experiments.attack_gate import attack_evidence, validate_repeat
 from guitar_hmi.analysis import DspAnalyzer, FluxOnsetDetector, _spectrum, _level_db
 from experiments.cnn_analyzer import CnnAnalyzer
@@ -97,6 +97,6 @@ class ContextFallbackAnalyzer(CnnAnalyzer):
         probs = self.predictor.string_probs(clip, found['midi'])
         if not probs:
             return None
-        from data import OPEN_MIDI
+        from Training.data import OPEN_MIDI
         string = max(probs, key=probs.get)
         return dict(found, string=string, fret=found['midi']-OPEN_MIDI[string])

@@ -5,6 +5,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import tempfile
 import unittest
+from tests.qt_support import QtTestCase
 import io
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ from guitar_hmi.annotation_editor import AnnotationEditor
 from experiments.evaluate_annotations import rates, score_labels
 
 
-class AnnotationTests(unittest.TestCase):
+class AnnotationTests(QtTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name)/"audio.wav"
@@ -135,7 +136,7 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual(report.read_bytes(), before)
 
 
-class EditorTests(unittest.TestCase):
+class EditorTests(QtTestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

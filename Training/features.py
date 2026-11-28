@@ -3,7 +3,7 @@ import math
 
 import torch
 
-from data import ONSET_S, POST_S, SAMPLE_RATE
+from .data import ONSET_S, POST_S, SAMPLE_RATE
 
 FEATURE_S = POST_S
 N_FFT = 4096

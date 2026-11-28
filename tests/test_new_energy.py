@@ -3,9 +3,10 @@ import unittest
 
 import torch
 
-from experiments.cross_string_study import new_energy_spectrogram
-from data import SAMPLE_RATE, STORE_SAMPLES
-from features import log_filterbank, spectrogram, N_FFT
+from guitar_hmi.inference_features import new_energy_spectrogram
+from experiments.context_notes import ROOT
+from Training.data import SAMPLE_RATE, STORE_SAMPLES
+from Training.features import log_filterbank, spectrogram, N_FFT
 
 
 class NewEnergyTests(unittest.TestCase):

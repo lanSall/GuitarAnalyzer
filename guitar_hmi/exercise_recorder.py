@@ -78,9 +78,12 @@ class ExerciseCapture:
 
     def close(self):
         if self.file is not None:
-            self.drain()
-            self.file.close()
-            self.file = None
+            output = self.file
+            try:
+                self.drain()
+            finally:
+                self.file = None
+                output.close()
 
 
 class ExerciseRecorder(QWidget):

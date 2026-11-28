@@ -7,6 +7,10 @@
 Each take is replayed through the analyzer in picking mode; the tab it writes is lined up with the
 expected notes in order, and every expected note is scored by what was ringing when it was plucked.
 """
+if __name__ == "__main__" and not __package__:
+    from _cli import run
+    run("eval_exercises")
+
 import argparse
 import csv
 import json
@@ -17,10 +21,10 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from data import take_half
+from .data import take_half
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+
 from guitar_hmi.analysis import DspAnalyzer
 from guitar_hmi.exercises import midi_of
 from guitar_hmi.sources import RingBuffer

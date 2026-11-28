@@ -6,6 +6,13 @@ at the time written. Design ideas that are not built live are in
 [future-design-choices.md](future-design-choices.md). Setup: [README.md](../README.md).
 Current publication/validation status: [changelog.md](changelog.md) and git log.
 
+The November 28 reliability source release adds a hash-locked Windows CPU bootstrap (standard x64
+CPython 3.12–3.14, except 3.14.1), revision-checked label saves, per-window recovery
+drafts, rotating logs/diagnostics, live-only detector-history pruning, a Windows
+test workflow and a private demo builder. See [reliability.md](reliability.md).
+Setup repairs mismatched runtime packages and reuses matching environments.
+Recovery drafts never count as verified labels; live tab exports stay complete.
+
 ## What this is
 
 November 28 promotion: the owner selected v6 after finding it better live.
@@ -27,6 +34,45 @@ copies with rebased labels and ancestry, and the expanded accuracy benchmark.
 Reports/weights/data/recordings stay gitignored. The downloaded TabCNN comparison
 remains wholly separate under models/experiments/tabcnn_comparison_20261127;
 it is not registered with the live analyzer or published with this source push.
+
+### November 28 structural cleanup (local/uncommitted)
+
+AnnotationEditor delegates layout, history and listening to annotation_layout.py,
+annotation_history.py and annotation_preview.py. JSON label/prediction formats stay
+unchanged; records.py documents their types. Model selection/constructor/checkpoint
+metadata comes from analyzer_options.PRESETS, with legacy compatibility views and
+keys retained. The app still supports all nine presets and the prior CLI options.
+
+Training is now a package with qualified imports. Normal runtime imports do not
+modify sys.path. Only direct Training/script.py execution uses Training/_cli.py's
+guarded project-root bootstrap; module execution bypasses it. The old experimental
+source ZIP keeps its original imports and is reproduced at its recorded commit.
+
+Windows expose idempotent shutdown and release audio, Qt workers, score processes
+and their own graphs on startup failure, close or app exit. Tests dispose custom
+windows, drain deferred menu-control deletion and explicitly destroy their Qt app.
+Two final full runs pass 249 tests with clean process exits and zero retained
+top-level widgets, resolving the previous combined-runner teardown failure here.
+V4/v6 replay and all nine preset identities remain exact; native audio hardware
+was not retested. See the newest changelog entry for artifacts/publication status.
+No inference tuning or user recording/checkpoint changes are part of this refactor.
+
+### November 28 dependency/research cleanup (local/uncommitted)
+
+Normal requirements exclude torchvision and optional pyarrow/requests; use
+requirements-import.txt for the Hugging Face importer. Existing environments stay
+untouched. Main v6 constructs its final detector once and uses the shared
+guitar_hmi/inference_features.py helper without importing offline study scripts.
+The earlier inference inheritance chain remains in use; do not delete it.
+
+Failed attack_pitch/string_timbre research source, prototypes and six research-only
+tests are preserved in experiments/archive/failed_models_20261128.zip with original
+hashes/source commit. Their guides describe restoration in a separate checkout.
+Shared frozen-input helpers moved to experiments/evaluation_inputs.py; retained
+policy comparison scripts do not require the archive or its SciPy dependency.
+Launcher shows four usual choices; Show experimental models reveals the five
+earlier presets, preserving saved selections and all CLI/benchmark options.
+See the newest changelog entry for completed validation and publication status.
 
 ### Earlier development history
 
