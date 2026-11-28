@@ -1,6 +1,6 @@
 # Main v4 sensitivity study — 2026-11-26
 
-Research following promotion commit 1a98749; source/documentation published in the follow-up commit. Reports and checkpoint files remain local. Main v4 remains unchanged. Experimental v5 uses only detector threshold 0.60 instead of 0.70; same three checkpoints and 250 ms context. No training.
+Historical research following promotion commit 1a98749; source/documentation published in the follow-up commit. Reports and checkpoint files remain local. Since November 28, main v6 is the default and v4 is a retained benchmark; the v4 policy is unchanged. Experimental v5 uses only detector threshold 0.60 instead of 0.70; same three checkpoints and 250 ms context. No training.
 
 | Variant | Timed positions /70 | Timed extras | Exercise positions /172 | Exercise extras | Older positions /37 | Older extras |
 |---|---:|---:|---:|---:|---:|---:|
@@ -18,6 +18,10 @@ Lowering the pitch-rise threshold to 4 dB adds extras without recovering correct
 
 These are reused development takes, mostly same-session/model-assisted timed G labels. Exercise sequence alignment is not independent onset truth; repeated-pitch ghosts can substitute for misses. No general accuracy claim or calibration guarantee. All study input hashes were rechecked unchanged. Machine-readable details remain local under models/experiments/main_v4_sensitivity_20261126.json.
 
-Use Main v4 for normal playing. Experimental v5 is available for testing fast/soft passages; save failures and check the actual plucks. New independently timed fast takes are needed before replacing the main policy.
+Main v6 is now recommended for this setup after the owner's live comparison.
+V4 and experimental v5 remain available to compare fast/soft passages; save
+failures and check the actual plucks. New independently timed takes are still
+needed to test transfer beyond reused development recordings. See the
+[v6 study and promotion](../attack_refinement/README.md).
 
 Validation: all 165 tests pass. The public v5 factory reproduces 70/70 + one extra, 161/172 + six extras and 37/37 + no extras. Native audio was not retested.

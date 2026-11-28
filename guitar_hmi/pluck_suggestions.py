@@ -5,12 +5,12 @@ from uuid import uuid4
 
 import numpy as np
 
-from .analyzer_options import CONTINUOUS_ANALYZERS, describe_analyzer, make_analyzer
+from .analyzer_options import CONTINUOUS_ANALYZERS, DEFAULT_ANALYZER, describe_analyzer, make_analyzer
 from .sources import RingBuffer
 
 
 def suggest_plucks(audio, sr, progress=lambda value: None, cancelled=lambda: False,
-                   profile="cnn_plucks"):
+                   profile=DEFAULT_ANALYZER):
     """Replay without hardware; retain attacks rejected by downstream note gates.
 
     Returns None on cancellation. Positions are optional model guesses. Original

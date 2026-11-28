@@ -1,5 +1,9 @@
 # Before/after-context experiment
 
+Main v6 (`cnn_plucks_v6`) is the current default as of November 28 and uses these
+context weights for selective rescue. The standalone `cnn_context` option and
+the original training/evaluation history below remain available for comparison.
+
 Select **Experimental: before/after-context rescue** in the launcher's Model
 dropdown, then Live monitor or Review recording. It is Picking-only, with the
 same 250 ms post-pluck audio requirement. It uses separate context weights plus

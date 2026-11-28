@@ -1,6 +1,7 @@
 """Record a take, then replay it through a fresh analyzer (not a frozen fretboard)."""
 import threading
 import time
+import copy
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .review_files import REVIEW_DIR, read_audio, save_snapshot
+from .review_files import REVIEW_DIR, read_audio, save_snapshot, trash_recording
 from .sources import MemorySource
 from .audio_preview import AudioPreview
 from .recording_waveform import RecordingWaveform
@@ -48,6 +49,7 @@ class ReviewWindow(MainWindow):
         self._dirty = False
         self._segments = []
         self._play_run = None
+        self._saved_playback = None
         self.last_saved = None
         self.play_source = None
         self._preview = None
@@ -95,6 +97,10 @@ class ReviewWindow(MainWindow):
         self.clear_btn = QPushButton("Clear tape")
         self.clear_btn.setStyleSheet(BTN)
         self.clear_btn.clicked.connect(self._clear)
+        self.delete_btn = QPushButton("Delete tape…")
+        self.delete_btn.setStyleSheet(BTN)
+        self.delete_btn.setToolTip("Move this saved recording, notes and pluck labels to the Recycle Bin. Unsaved tapes are discarded after confirmation.")
+        self.delete_btn.clicked.connect(self._delete_tape)
         self.save_btn = QPushButton("Save WAV + notes")
         self.save_btn.setStyleSheet(BTN)
         self.save_btn.clicked.connect(self._save_waveform)
@@ -129,7 +135,7 @@ class ReviewWindow(MainWindow):
         self.status.setStyleSheet("color: #94a3b8;")
         self.status.setFont(QFont("Segoe UI", 11))
         for w in (self.open_btn, self.rec_btn, self.pause_rec_btn, self.play_btn,
-                  self.pause_play_btn, self.save_btn, self.clear_btn):
+                  self.pause_play_btn, self.save_btn, self.clear_btn, self.delete_btn):
             row.addWidget(w)
         row.addStretch()
         bar.addLayout(row)
@@ -357,6 +363,9 @@ class ReviewWindow(MainWindow):
     def load_audio_file(self, path):
         # Read first: a bad file must not destroy the current take.
         audio, origin, previous = read_audio(path, self.live.sr)
+        original = Path(path).resolve()
+        saved_local = bool(previous and original.is_relative_to(REVIEW_DIR.resolve())
+            and previous.get('sample_rate') == self.live.sr)
         if not self._confirm_discard():
             return False
         self._stop_playback()
@@ -368,8 +377,11 @@ class ReviewWindow(MainWindow):
             self.tape_chunks = [audio]
             self.tape_samples = len(audio)
             self._tape_full = False
-            self._segments = [dict(origin, start_sample=0, end_sample=len(audio))]
+            self._segments = (copy.deepcopy(previous['segments']) if saved_local
+                and isinstance(previous.get('segments'), list) else
+                [dict(origin, start_sample=0, end_sample=len(audio))])
         self._play_run = None
+        self._saved_playback = copy.deepcopy(previous.get('last_playback')) if saved_local else None
         self.analyzer = self.make_analyzer()
         self.analyzer.mode = self.mode_box.currentData()
         self._reset_display()
@@ -378,9 +390,7 @@ class ReviewWindow(MainWindow):
         self.take_name.setText((previous or {}).get("name", ""))
         self.test_notes.setText((previous or {}).get("test_notes", ""))
         self._dirty = False  # The imported waveform already exists on disk.
-        original = Path(path).resolve()
-        self.last_saved = original if (previous and original.is_relative_to(REVIEW_DIR)
-            and previous.get("sample_rate") == self.live.sr) else None
+        self.last_saved = original if saved_local else None
         self.rec_btn.setStyleSheet(BTN)
         self.source_label.setText(f"Opened: {Path(origin['path']).name}")
         self.source_label.setToolTip(origin["path"])
@@ -390,7 +400,7 @@ class ReviewWindow(MainWindow):
 
     def _review_metadata(self):
         run = self._play_run
-        playback = None
+        playback = copy.deepcopy(self._saved_playback)
         if run:
             analyzer, source = run["analyzer"], run["source"]
             playback = dict(started_at=run["started_at"], settings=run["settings"],
@@ -421,7 +431,7 @@ class ReviewWindow(MainWindow):
             return False
         try:
             path = save_snapshot(self._tape(), self.live.sr, self._review_metadata(),
-                                 name=self.take_name.text())
+                                 name=self.take_name.text(), existing_path=self.last_saved)
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Could not save recording", str(exc))
             return False
@@ -436,18 +446,22 @@ class ReviewWindow(MainWindow):
     def _label_plucks(self):
         if self.capturing or not self.tape_samples:
             return
-        if self.last_saved is None and not self._save_waveform():
+        if (self.last_saved is None or self._dirty) and not self._save_waveform():
             return
         self._stop_playback()
         self.live.stop()
         try:
             from .annotation_editor import AnnotationEditor
             selected = getattr(self.analyzer, "review_settings", {}).get("kind")
-            from .analyzer_options import CONTINUOUS_ANALYZERS
-            suggestions = selected if selected in CONTINUOUS_ANALYZERS else "cnn_plucks"
+            from .analyzer_options import CONTINUOUS_ANALYZERS, DEFAULT_ANALYZER
+            suggestions = selected if selected in CONTINUOUS_ANALYZERS else DEFAULT_ANALYZER
             editor = AnnotationEditor(self.last_saved, self.test_notes.text(), self,
                                       suggestion_profile=suggestions)
+            trimmed = []
+            editor.trimmed_copy_saved.connect(trimmed.append)
             editor.exec()
+            if trimmed:
+                self.load_audio_file(trimmed[-1])
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Could not open attack labels", str(exc))
 
@@ -527,6 +541,7 @@ class ReviewWindow(MainWindow):
                 return
         with self._tape_lock:
             self._play_run = None  # The tape is about to change; old predictions no longer match.
+            self._saved_playback = None
             self.last_saved = None
             self._segments.append(dict(kind="live", device=self.live.label,
                 channel=getattr(self.live, "channel", None),
@@ -599,6 +614,35 @@ class ReviewWindow(MainWindow):
     def _clear(self):
         if not self._confirm_discard():
             return
+        self._empty_tape()
+
+    def _delete_tape(self):
+        if self.capturing or not self.tape_samples:
+            return False
+        saved = self.last_saved
+        message = (f"Move this recording folder to the Recycle Bin?\n\n{saved.parent}\n\n"
+                   "This includes its WAV, notes and pluck labels. Unsaved changes will be discarded."
+                   if saved else "Discard this unsaved tape without saving? Any imported source file will be kept.")
+        answer = QMessageBox.question(self, "Delete tape?", message,
+                                      QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        if answer != QMessageBox.Yes:
+            return False
+        self._stop_playback()
+        self.live.stop()
+        if saved is not None:
+            try:
+                trash_recording(saved, directory=REVIEW_DIR)
+            except (OSError, ValueError, RuntimeError) as exc:
+                QMessageBox.warning(self, "Could not delete recording", str(exc))
+                self._refresh_buttons()
+                return False
+        self._empty_tape()
+        self.source_label.setText("Review audio — no tape loaded")
+        self.source_label.setToolTip('')
+        self.status.setText("Recording moved to the Recycle Bin." if saved else "Unsaved tape discarded.")
+        return True
+
+    def _empty_tape(self):
         with self._tape_lock:
             self.capturing = False
             self.tape_chunks = []
@@ -608,6 +652,7 @@ class ReviewWindow(MainWindow):
             self._dirty = False
         self._play_run = None
         self.last_saved = None
+        self._saved_playback = None
         self._stop_playback()
         self.live.stop()
         self.live.reset_ring()
@@ -672,6 +717,7 @@ class ReviewWindow(MainWindow):
         self.pause_play_btn.setEnabled(playing)
         self.pause_play_btn.setText("Resume [Space]" if paused_play else "Pause playback")
         self.clear_btn.setEnabled(has_tape and not self.capturing)
+        self.delete_btn.setEnabled(has_tape and not self.capturing)
         self.open_btn.setEnabled(not self.capturing)
         self.save_btn.setEnabled(has_tape and not self.capturing)
         self.label_btn.setEnabled(has_tape and not self.capturing)

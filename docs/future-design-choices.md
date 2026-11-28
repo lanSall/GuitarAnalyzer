@@ -2,7 +2,13 @@
 
 A reference for ideas worth revisiting, collected from the papers and repos reviewed while the live monitor is focused on **first-position single notes over ringing strings**. This is not a todo list. Each entry is something to consider when that part of the project is open again.
 
-The live pipeline today is: spectral-flux pluck → subtract the pre-pluck spectrum → DSP pitch → string model at onset + 250 ms → Viterbi fingering → tab. Chords are a separate path (template fit or `ChordNet`) and are paused.
+The current main pipeline is v6: continuous pluck CNN → competing attack-peak
+selection → early CNN pitch/full-window string features at onset +250 ms →
+context/repeat/spectral checks → conditional ringing cancellation → accepted tab
+entry. V4 remains a benchmark. The older spectral-flux/DSP/Viterbi description
+applies to the retained original trained path; chords use that separate path.
+The research-source comparisons below are ideas, not implementations selected
+automatically by the November 28 promotion.
 
 **String numbering in this repo:** `labels.csv` and `Training/` use string 1 = high E. `guitar_hmi/` uses index 0 = low E.
 

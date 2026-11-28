@@ -1,14 +1,57 @@
 # Project context (handoff)
 
-Read this before changing Guitar Analyzer. It is the state of the repo as of 2026-11-26, including work that is **not committed**. Design ideas that are not built live in [future-design-choices.md](future-design-choices.md). User-facing setup is [README.md](../README.md). History is [changelog.md](changelog.md).
+Read this before changing Guitar Analyzer. Current state: **2026-11-28, main v6**.
+The dated entries below retain earlier development history and publication status
+at the time written. Design ideas that are not built live are in
+[future-design-choices.md](future-design-choices.md). Setup: [README.md](../README.md).
+Current publication/validation status: [changelog.md](changelog.md) and git log.
 
 ## What this is
 
-November 27 attack refinement (saved in the v6 source checkpoint): optional cnn_plucks_v6, main v4 unchanged. Threshold .55; confidence-based 80 ms peak competition/120 ms detector lookahead; early eight-frame pitch input after startup, full string features; weak detector (<.6) pitch rise >=4 dB unless validated repeat. Public factory: 70/70 +1, chart 162/172 +3, older 37/37 +0. V4 exact outputs compared unchanged against prior report. Synthetic stress (64 scenes, 471 known attacks, 108 newer-model-held source clips): v4 349 positions/13 extras; v5 359/23; v6 360/27. This false-detection regression prevents promotion to main; encoder provenance remains incomplete and synthetic scenes are not independent real playing. Two saved policy checkpoints under models/experiments/attack_refinement_checkpoint{1,2}_20261127.json. No weights/recordings/labels changed. Reused development data and chart-alignment caveats remain; no claim of universal superiority. All 178 tests pass; final public factory validation under models/experiments/attack_refinement_public_factory_20261127_final.json, full test log attack_refinement_tests_final.log. Study/reproduction: experiments/attack_refinement/README.md.
+November 28 promotion: the owner selected v6 after finding it better live.
+`DEFAULT_ANALYZER = cnn_plucks_v6` supplies fresh launcher, monitor/review CLI,
+benchmark, verified-annotation evaluation and standalone/fallback label-suggestion
+defaults. Main label: **Main: attack-aware pitch + peak selection (v6)**. V4 is
+retained as **Benchmark: pluck CNN + ringing cancellation (v4)**, with its policy
+unchanged. Existing explicit selections/legacy --model remain supported. V6's
+threshold .55, eight-frame early pitch/startup guard, 80 ms peak competition,
+weak-candidate 4 dB rise guard and all three checkpoint bytes are unchanged.
+The current five-take Development report has v4 89/96 +1 extra and v5/v6 both
+92/96 +1 with identical predictions; the different synthetic stress result still
+shows v6 false-detection risk. Promotion is a practical choice for this setup,
+not a new generalization claim. No retraining or model/data publication.
 
-Sensitivity follow-up: optional cnn_plucks_v5 lowers only the detector threshold to 0.60. Main v4 remains unchanged/default. Seven-policy sweep and public factory: 70/70 + one extra; 161/172 chart positions + six extras; older 37/37 + no extras. Normal-slow G repeat loses one correct result; soft-slow G gains an extra. Do not call this universally superior to v4. All 165 tests pass, metadata preserves v5 identity, actual threshold and same three checkpoint hashes. Details: experiments/context_decisions/MAIN_V4_SENSITIVITY.md. No training/weight changes or native audio retest.
+The promotion source snapshot also includes the pending recording/labeler tools:
+in-place resaves, Recycle Bin deletion, editable label cells, lossless trimmed
+copies with rebased labels and ancestry, and the expanded accuracy benchmark.
+Reports/weights/data/recordings stay gitignored. The downloaded TabCNN comparison
+remains wholly separate under models/experiments/tabcnn_comparison_20261127;
+it is not registered with the live analyzer or published with this source push.
 
-November 26 promotion (published as 1a98749 on dark-live-score-future-design): v4 is the main picking analyzer. Its stable key remains cnn_plucks_v4 and weights/decision policy are unchanged. New launcher settings and CLI calls without --model/--analyzer default to v4. Explicit saved selections and legacy --model still work. The original trained analyzer is labeled Benchmark and retained for comparison and chords. All three checkpoint files remain local/gitignored. Sensitivity study: experiments/context_decisions/promotion_study.py; results under models/experiments/main_v4_sensitivity_20261126*. No study policy is automatically promoted.
+### Earlier development history
+
+November 27 accuracy benchmark expansion (local/uncommitted): launcher now opens
+`run_benchmark.py`, prechecking its selected model. The window compares checked
+models on verified Development/Holdout takes or a separate seeded first-position
+synthetic suite (normal/soft/fast/repeat/ringing/quiet). Final revised tab entries
+use existing time-only scoring, with correct/expected, misses, extras, pitch vs
+position errors, per-position/per-take details, timestamped Review links and CSV
+export. New JSON reports under models/benchmarks preserve hashes/settings and
+label-assistance history. Exact PCM duplicates count once; conflicting labels or
+overlapping original/trimmed takes require a selection. Cancel safely stops the
+worker. No automatic training, promotion, or source recording/label writes.
+Actual current five verified takes have 96 labels: v4 89/96 with one extra, v6
+92/96 with one extra. These are a different corpus from the historical frozen
+70 and remain development scores. Synthetic seed 1/24-per-scenario: v4 73/120,
+v6 78/120, no extras; synthetic timbre is not real playing. V4 was the default
+at that time; v6 is main as of November 28. The legacy sim_benchmark.py DSP note/chord CLI is retained. Guide:
+[accuracy benchmark](accuracy-benchmark.md). Prior local UI/save/trim work stays.
+
+November 27 attack refinement (saved in the v6 source checkpoint): cnn_plucks_v6 was optional, with main v4 unchanged at that time. Threshold .55; confidence-based 80 ms peak competition/120 ms detector lookahead; early eight-frame pitch input after startup, full string features; weak detector (<.6) pitch rise >=4 dB unless validated repeat. Public factory: 70/70 +1, chart 162/172 +3, older 37/37 +0. V4 exact outputs compared unchanged against prior report. Synthetic stress (64 scenes, 471 known attacks, 108 newer-model-held source clips): v4 349 positions/13 extras; v5 359/23; v6 360/27. This false-detection regression initially prevented promotion; the November 28 owner-requested promotion retains this limitation. Encoder provenance remains incomplete and synthetic scenes are not independent real playing. Two saved policy checkpoints under models/experiments/attack_refinement_checkpoint{1,2}_20261127.json. No weights/recordings/labels changed. Reused development data and chart-alignment caveats remain; no claim of universal superiority. All 178 tests pass; final public factory validation under models/experiments/attack_refinement_public_factory_20261127_final.json, full test log attack_refinement_tests_final.log. Study/reproduction: experiments/attack_refinement/README.md.
+
+Sensitivity follow-up: optional cnn_plucks_v5 lowered only the detector threshold to 0.60. Main v4 remained the default at that time. Seven-policy sweep and public factory: 70/70 + one extra; 161/172 chart positions + six extras; older 37/37 + no extras. Normal-slow G repeat loses one correct result; soft-slow G gains an extra. Do not call this universally superior to v4. All 165 tests pass, metadata preserves v5 identity, actual threshold and same three checkpoint hashes. Details: experiments/context_decisions/MAIN_V4_SENSITIVITY.md. No training/weight changes or native audio retest.
+
+November 26 promotion (published as 1a98749 on dark-live-score-future-design): v4 became the main picking analyzer, superseded by v6 on November 28. Its stable key remains cnn_plucks_v4 and weights/decision policy are unchanged. New launcher settings and CLI calls without --model/--analyzer default to v4. Explicit saved selections and legacy --model still work. The original trained analyzer is labeled Benchmark and retained for comparison and chords. All three checkpoint files remain local/gitignored. Sensitivity study: experiments/context_decisions/promotion_study.py; results under models/experiments/main_v4_sensitivity_20261126*. No study policy is automatically promoted.
 
 November 26 live/review workflow update (local/uncommitted): shared resizable
 fretboard/tab/diagnostics, Views/reset, follow/hold scrolling, 4–60 s view ranges,
@@ -251,21 +294,40 @@ November 26 improvement plan, first step (local/uncommitted): Review now has **L
 
 November 26 review workflow (local, uncommitted): **Review / record audio** combines live capture and opening WAV/FLAC files. **Save WAV + test notes** writes unique `review_recordings/<timestamp_name_id>/audio.wav` + `review.json` snapshots, separate from training. JSON includes test notes, capture/import provenance, audio and checkpoint hashes, selected model and latest replay predictions (never ground truth). Use these exact files when investigating what Lance tests manually. Opening a file needs no microphone and does not auto-select a saved model. `review_recordings/` is gitignored; keep its contents local. See [review recordings](review-recordings.md).
 
-A live tabber for **one acoustic guitar**, **first position (frets 0–5)**, one **soundhole magnetic pickup** into a **Behringer UM2** (Hi-Z). It finds a pluck, estimates pitch in DSP, then a small network picks the string. Same pitch can be several strings (open A = low E fret 5).
+A live tabber for **one acoustic guitar**, **first position (frets 0–5)**, one **soundhole magnetic pickup** into a **Behringer UM2** (Hi-Z). Main v6 detects attacks with a CNN, predicts pitch/string with trained networks, and uses context/DSP checks to validate/refine notes. Same pitch can be several strings (open A = low E fret 5).
 
-Owner: Lance Sallee. Windows 11, PowerShell. Repo: `c:\Users\lance\OneDrive\Projects\_Active\GuitarStringAI`. Remote: `https://github.com/lanSall/GuitarAnalyzer.git`, branch `dark-live-score-future-design`. Last push: `c9a9c21` (2026-11-17, Verovio + Hugging Face credits). **Do not push** `dataset/`, `dataset_ringing/`, `dataset_hf/`, `dataset_sim/`, `models/`, or `tabs/` (gitignored). Do not commit unless asked.
+Owner: Lance Sallee. Windows 11, PowerShell. Repo: `c:\Users\lance\OneDrive\Projects\_Active\GuitarStringAI`. Remote: `https://github.com/lanSall/GuitarAnalyzer.git`, source branch `dark-live-score-future-design`. See git log for the latest source promotion/publication; earlier dated entries describe their historical status. **Do not push** `dataset/`, `dataset_ringing/`, `dataset_hf/`, `dataset_sim/`, `review_recordings/`, `models/`, or `tabs/` (gitignored). Do not commit unless asked.
 
 Python: `.venv\Scripts\python.exe` from the repo root (not from `Training\`). PowerShell does not accept `&&`.
 
 ## Hardware (corrects the README)
 
-The README still says “piezo / contact pickup.” The guitar in use is a **soundhole magnetic**. The UM2 instrument input is channel 1 (0-based), shown as channel 2 in the launcher. Open the UM2 as WDM-KS **Microphone (USB Audio CODEC)**; the launcher remembers the device by name. Close the live monitor before the tuner, recorder, or review tool — the UM2 usually cannot be shared.
+The guitar in use has a **soundhole magnetic pickup**. The UM2 instrument input is channel 1 (0-based), shown as channel 2 in the launcher. Open the UM2 as WDM-KS **Microphone (USB Audio CODEC)**; the launcher remembers the device by name. Close the live monitor before the tuner, recorder, or review tool — the UM2 usually cannot be shared.
 
 Bass-string buzz on this pickup is mechanical: strings hitting the pickup, a loose mount/cable, or a microphonic coil. Lower the bass side before replacing it. A new pickup needs new clips and a retrain; `string_model.pt` matches this pickup, not a generic magnetic.
 
 There is an ~82 Hz low-E drone in the room/signal. Pitch code must not treat it as a permanent open low E.
 
 ## Live pipeline
+
+Main v6:
+
+```text
+continuous pluck CNN -> 80 ms stronger-peak selection (120 ms detector lookahead)
+-> wait through onset +250 ms -> early CNN pitch / full string and harmonic features
+-> repeat + context + spectral checks -> conditional ringing/string review
+-> weak-candidate rise guard -> accepted strike / fretboard flash / tab
+```
+
+No provisional DSP fret guess, automatic retraining, simultaneous-pluck support
+or hardware-latency guarantee. The first accepted note uses full-window pitch;
+later pitch decisions use eight early frames. Several attacks can be pending.
+Main docs: [attack refinement](../experiments/attack_refinement/README.md).
+
+### Retained original DSP/trained benchmark
+
+The following older pipeline/flux details refer to that explicit benchmark,
+not the default v6 path:
 
 ```
 flux onset → (chords mode: group into one swipe) → subtract pre-pluck spectrum

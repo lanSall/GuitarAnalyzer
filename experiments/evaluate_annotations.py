@@ -9,7 +9,7 @@ import numpy as np
 import soundfile as sf
 
 from guitar_hmi.annotations import load_labels, match_times
-from guitar_hmi.analyzer_options import ANALYZERS, describe_analyzer, make_analyzer
+from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, describe_analyzer, make_analyzer
 from guitar_hmi.guitar import OPEN_MIDI
 from guitar_hmi.review_files import REVIEW_DIR
 from guitar_hmi.sources import RingBuffer
@@ -53,8 +53,8 @@ def rates(counts, duration_s):
                 extra_per_minute=ratio(counts["extra"]*60, duration_s))
 
 
-def replay(audio_path, labels, profile, tolerance_s):
-    audio, sr = sf.read(audio_path, dtype="float32")
+def replay_audio(audio, sr, labels, profile, tolerance_s=.05, *, on_tick=None):
+    """Score final tab entries, after revisions, using the same streaming path."""
     analyzer = make_analyzer(profile, sr, chords="dsp")
     analyzer.mode = "picking"
     identity = describe_analyzer(analyzer, profile, chords="dsp")
@@ -63,6 +63,8 @@ def replay(audio_path, labels, profile, tolerance_s):
     started = time.perf_counter()
     latencies = []
     for i in range(0, len(padded), round(.016*sr)):
+        if on_tick is not None:
+            on_tick(min(i, len(audio)), len(audio))
         ring.write(padded[i:i+round(.016*sr)])
         frame = analyzer.process(ring)
         latencies += [(e.detected_at-e.time)*1000 for e in frame.events if e.frets]
@@ -70,23 +72,30 @@ def replay(audio_path, labels, profile, tolerance_s):
     predictions = [dict(time_s=float(n.time), positions=[dict(string=6-int(i), fret=int(f))
         for i, f in sorted(n.frets.items())]) for n in sorted(analyzer.tab.notes, key=lambda n:n.time)]
     scored = score_labels(labels, predictions, tolerance_s)
-    return dict(scored, file=str(audio_path.resolve()), analyzer=identity,
-                waveform_sha256=labels["waveform_sha256"],
-                annotation_sha256=hashlib.sha256((audio_path.parent/"annotations.json").read_bytes()).hexdigest(),
-                annotation_method=labels.get("annotation_method", "manual_waveform_and_listening"),
-                suggestion_runs=labels.get("suggestion_runs", []),
+    return dict(scored, analyzer=identity,
                 duration_s=len(audio)/sr, rates=rates(scored["counts"], len(audio)/sr),
                 detector_counts=dict(getattr(analyzer, "counts", {})),
                 diagnostics=list(getattr(analyzer, "diagnostics", [])),
                 processing_s=wall, processing_to_audio_ratio=wall/(len(audio)/sr),
+                audio_decision_delay_count=len(latencies),
                 audio_decision_delay_ms_mean=float(np.mean(latencies)) if latencies else None,
                 audio_decision_delay_ms_max=max(latencies, default=None))
+
+
+def replay(audio_path, labels, profile, tolerance_s, *, on_tick=None):
+    audio, sr = sf.read(audio_path, dtype="float32")
+    return dict(replay_audio(audio, sr, labels, profile, tolerance_s, on_tick=on_tick),
+                file=str(audio_path.resolve()),
+                waveform_sha256=labels["waveform_sha256"],
+                annotation_sha256=hashlib.sha256((audio_path.parent/"annotations.json").read_bytes()).hexdigest(),
+                annotation_method=labels.get("annotation_method", "manual_waveform_and_listening"),
+                suggestion_runs=labels.get("suggestion_runs", []))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dir", type=Path, default=REVIEW_DIR)
-    ap.add_argument("--profiles", choices=list(ANALYZERS), nargs="+", default=["cnn_context"])
+    ap.add_argument("--profiles", choices=list(ANALYZERS), nargs="+", default=[DEFAULT_ANALYZER])
     ap.add_argument("--partition", choices=["development", "holdout"], default="development")
     ap.add_argument("--tolerance-ms", type=float, default=50)
     ap.add_argument("--report", type=Path,

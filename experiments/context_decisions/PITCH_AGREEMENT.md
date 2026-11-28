@@ -1,10 +1,14 @@
 # Pitch agreement — accuracy study, 2026-11-26
 
-Follow-up: opt-in `cnn_plucks_v4` corrects the three remaining checked string
+Current default: main v6 (`cnn_plucks_v6`), promoted November 28; v3/v4 remain
+available as comparisons. This page preserves the earlier v3 research.
+
+Follow-up: `cnn_plucks_v4` corrects the three remaining checked string
 errors by cancelling stable ringing before timbre review. V3 stays unchanged.
 See [the new results and limitations](RINGING_CANCELLATION.md).
 
-All changes are **local/uncommitted**. Restart the launcher and choose
+At the time of this study the changes were local; its source is now retained in
+the published history. To compare v3, restart the launcher and choose
 **Experimental: pluck CNN + pitch agreement** (`cnn_plucks_v3`). Previous options
 remain available. No existing weights were replaced. The two new pitch networks
 tested below remain offline; this option does **not** load them.

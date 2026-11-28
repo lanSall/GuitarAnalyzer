@@ -1,8 +1,8 @@
-"""Offline candidate policies for attack ownership and first-event validation."""
+"""Main v6 attack ownership/startup policy and optional offline candidates."""
 from experiments.context_decisions.phase import RingingCancellationAnalyzer
 from experiments.pluck_cnn import DEFAULT_MODEL
 
-# Saved checkpoint 2; policy selection is independent of main v4 and its weights.
+# Main v6 uses saved policy checkpoint 2; the v4 benchmark and all weights stay unchanged.
 SELECTED_POLICY = dict(threshold=.55, frames=8, pitch_only=True, warm_pitch=True,
                        peak_gap=.08, weak_min_rise=4.,context_gate=None,pitch_review=None,
                        spectral_s=.1,pitch_min_score=0.,low_phase=False,ambiguous_score=None,

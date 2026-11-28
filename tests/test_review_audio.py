@@ -17,12 +17,113 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from guitar_hmi.analysis import DspAnalyzer
 from guitar_hmi.review import ReviewWindow
-from guitar_hmi.review_files import REVIEW_DIR, read_audio, save_snapshot
+from guitar_hmi.review_files import REVIEW_DIR, read_audio, save_snapshot, trash_recording
 from guitar_hmi.sources import AudioSource, MemorySource
 from guitar_hmi.ui import MainWindow
+from guitar_hmi.annotations import load_labels, save_labels
 
 
 class ReviewFileTests(unittest.TestCase):
+    def test_trash_targets_the_complete_owned_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=save_snapshot(np.zeros(480,np.float32),48000,{},directory)
+            save_labels(path,[dict(sample=1,string=6,fret=0,uncertain=False)],verified=True)
+            with patch('PySide6.QtCore.QFile') as qt_file:
+                qt_file.return_value.moveToTrash.return_value=True
+                self.assertEqual(trash_recording(path,directory),path.parent.resolve())
+                qt_file.assert_called_once_with(str(path.parent.resolve()))
+                qt_file.return_value.moveToTrash.assert_called_once_with()
+
+    def test_trash_rejects_external_root_nested_and_changed_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)/'reviews';root.mkdir()
+            external=save_snapshot(np.zeros(480,np.float32),48000,{},Path(directory)/'external')
+            nested=save_snapshot(np.zeros(480,np.float32),48000,{},root/'nested')
+            sf.write(root/'audio.wav',np.zeros(480,np.float32),48000,subtype='FLOAT')
+            with patch('PySide6.QtCore.QFile') as qt_file:
+                for path in (external,nested,root/'audio.wav'):
+                    with self.subTest(path=path), self.assertRaises(ValueError):
+                        trash_recording(path,root)
+                changed=save_snapshot(np.zeros(480,np.float32),48000,{},root)
+                sf.write(changed,np.ones(480,np.float32),48000,subtype='FLOAT')
+                with self.assertRaisesRegex(ValueError,'changed on disk'):
+                    trash_recording(changed,root)
+                qt_file.assert_not_called()
+            self.assertTrue(all(p.exists() for p in (external,nested,changed,root/'audio.wav')))
+
+    def test_trash_failure_leaves_recording_and_labels_intact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=save_snapshot(np.zeros(480,np.float32),48000,{},directory)
+            save_labels(path,[dict(sample=1,string=6,fret=0,uncertain=False)],verified=True)
+            original={p:p.read_bytes() for p in path.parent.iterdir()}
+            with patch('PySide6.QtCore.QFile') as qt_file:
+                qt_file.return_value.moveToTrash.return_value=False
+                qt_file.return_value.errorString.return_value='Access denied'
+                with self.assertRaisesRegex(OSError,'Access denied'):
+                    trash_recording(path,directory)
+            self.assertEqual({p:p.read_bytes() for p in path.parent.iterdir()},original)
+
+    def test_resave_updates_metadata_without_rewriting_audio_or_labels(self):
+        audio=np.array([0.,1e-7,-.12,1.3],np.float32)
+        with tempfile.TemporaryDirectory() as directory:
+            path=save_snapshot(audio,48000,{'test_notes':'before'},directory,'take')
+            save_labels(path,[dict(sample=1,string=6,fret=0,uncertain=False)],verified=True)
+            original=path.read_bytes()
+            modified=path.stat().st_mtime_ns
+            labels=path.with_name('annotations.json').read_bytes()
+            before=json.loads(path.with_name('review.json').read_text())
+            updated=save_snapshot(audio,48000,{'test_notes':'after','last_playback':{'completed':True}},
+                                  directory,'renamed take',existing_path=path)
+            self.assertEqual(updated,path.resolve())
+            self.assertEqual(len(list(Path(directory).glob('*/audio.wav'))),1)
+            self.assertEqual(path.read_bytes(),original)
+            self.assertEqual(path.stat().st_mtime_ns,modified)
+            self.assertEqual(path.with_name('annotations.json').read_bytes(),labels)
+            self.assertEqual(load_labels(path,require_verified=True)['events'][0]['sample'],1)
+            after=json.loads(path.with_name('review.json').read_text())
+            self.assertEqual(after['created_at'],before['created_at'])
+            self.assertEqual(after['test_notes'],'after')
+            self.assertEqual(after['name'],'renamed take')
+            self.assertTrue(after['last_playback']['completed'])
+
+    def test_changed_audio_creates_new_recording_and_keeps_original_labels_valid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio=np.array([0.,.01,.02],np.float32)
+            path=save_snapshot(audio,48000,{},directory)
+            save_labels(path,[dict(sample=1,string=6,fret=0,uncertain=False)],verified=True)
+            original=path.read_bytes()
+            changed=save_snapshot(np.r_[audio,.03],48000,{},directory,existing_path=path)
+            self.assertNotEqual(path,changed)
+            self.assertEqual(path.read_bytes(),original)
+            self.assertIsNone(load_labels(changed))
+            self.assertEqual(len(load_labels(path,require_verified=True)['events']),1)
+
+    def test_failed_metadata_replace_keeps_previous_audio_metadata_and_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio=np.zeros(480,np.float32)
+            path=save_snapshot(audio,48000,{'test_notes':'original'},directory)
+            save_labels(path,[dict(sample=0,string=6,fret=0,uncertain=False)],verified=True)
+            originals={p:p.read_bytes() for p in path.parent.iterdir()}
+            with patch.object(Path,'replace',side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):
+                    save_snapshot(audio,48000,{'test_notes':'changed'},directory,existing_path=path)
+            self.assertEqual({p:p.read_bytes() for p in path.parent.iterdir()},originals)
+
+    def test_external_target_or_modified_saved_waveform_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            audio=np.zeros(480,np.float32)
+            path=save_snapshot(audio,48000,{},root/'external')
+            with self.assertRaisesRegex(ValueError,'existing saved review'):
+                save_snapshot(audio,48000,{},root/'reviews',existing_path=path)
+            before=path.with_name('review.json').read_bytes()
+            sf.write(path,np.ones(480,np.float32)*.01,48000,subtype='FLOAT')
+            changed=path.read_bytes()
+            with self.assertRaisesRegex(ValueError,'changed on disk'):
+                save_snapshot(audio,48000,{},root/'external',existing_path=path)
+            self.assertEqual(path.read_bytes(),changed)
+            self.assertEqual(path.with_name('review.json').read_bytes(),before)
+
     def test_float_samples_survive_save_and_reopen_without_normalization(self):
         audio = np.array([0, 1e-7, -1e-7, .12, -1.2, 1.3], np.float32)
         with tempfile.TemporaryDirectory() as directory:
@@ -109,6 +210,161 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.w._record()
         self.input.on_block(np.array([.00001, -.00002, 1.2], np.float32))
         self.w._pause_recording()
+
+    def test_delete_is_disabled_for_empty_or_recording_tape(self):
+        w=self.w
+        self.assertFalse(w.delete_btn.isEnabled())
+        w._record()
+        self.input.on_block(np.zeros(480,np.float32))
+        self.assertFalse(w.delete_btn.isEnabled())
+        with patch('guitar_hmi.review.QMessageBox.question') as question:
+            self.assertFalse(w._delete_tape())
+            question.assert_not_called()
+        w._pause_recording()
+        self.assertTrue(w.delete_btn.isEnabled())
+
+    def test_cancel_delete_preserves_saved_tape_and_defaults_to_cancel(self):
+        self._capture();w=self.w;w._save_waveform()
+        path=w.last_saved;original=path.read_bytes()
+        w.test_notes.setText('Unsaved notes')
+        with patch('guitar_hmi.review.QMessageBox.question',return_value=QMessageBox.Cancel) as question, \
+             patch('guitar_hmi.review.trash_recording') as trash:
+            self.assertFalse(w._delete_tape())
+            self.assertEqual(question.call_args.args[-1],QMessageBox.Cancel)
+            trash.assert_not_called()
+        self.assertEqual(w.tape_samples,3)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertEqual(w.last_saved,path)
+        self.assertTrue(w._dirty)
+
+    def test_confirmed_delete_moves_whole_folder_and_clears_without_resaving(self):
+        self._capture();w=self.w;w._save_waveform()
+        path=w.last_saved
+        save_labels(path,[dict(sample=1,string=6,fret=0,uncertain=False)],verified=True)
+        with patch.object(MemorySource,'start'):
+            w._play()
+        w.timer.stop()
+        source=w.play_source
+        w.test_notes.setText('Unsaved change to discard')
+        trash_destination=Path(self.temp.name)/'fake_recycle_bin'
+        def move(path,directory):
+            self.assertEqual(directory,self.saved)
+            path.parent.rename(trash_destination)
+        with patch('guitar_hmi.review.QMessageBox.question',return_value=QMessageBox.Yes), \
+             patch('guitar_hmi.review.REVIEW_DIR',self.saved), \
+             patch('guitar_hmi.review.trash_recording',side_effect=move), \
+             patch.object(source,'stop') as stop, \
+             patch.object(w,'_confirm_discard',side_effect=AssertionError('must not ask to save deleted tape')):
+            self.assertTrue(w._delete_tape())
+            stop.assert_called_once()
+        self.assertFalse(path.exists())
+        self.assertEqual(len(load_labels(trash_destination/'audio.wav',require_verified=True)['events']),1)
+        self.assertEqual(w.tape_samples,0)
+        self.assertIsNone(w.last_saved)
+        self.assertIsNone(w.play_source)
+        self.assertIsNone(w._play_run)
+        self.assertFalse(w._dirty)
+        self.assertEqual(w.waveform.samples,0)
+        self.assertFalse(w.delete_btn.isEnabled())
+        self.assertFalse(w._save_waveform())
+
+    def test_failed_delete_keeps_current_tape_and_saved_reference(self):
+        self._capture();w=self.w;w._save_waveform()
+        path=w.last_saved;original=path.read_bytes()
+        with patch('guitar_hmi.review.QMessageBox.question',return_value=QMessageBox.Yes), \
+             patch('guitar_hmi.review.trash_recording',side_effect=OSError('file locked')), \
+             patch('guitar_hmi.review.QMessageBox.warning') as warning:
+            self.assertFalse(w._delete_tape())
+            warning.assert_called_once()
+        self.assertEqual(w.tape_samples,3)
+        self.assertEqual(w.last_saved,path)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertTrue(w.delete_btn.isEnabled())
+
+    def test_unsaved_tape_delete_discards_buffer_only(self):
+        self._capture();w=self.w
+        with patch('guitar_hmi.review.QMessageBox.question',return_value=QMessageBox.Yes), \
+             patch('guitar_hmi.review.trash_recording') as trash:
+            self.assertTrue(w._delete_tape())
+            trash.assert_not_called()
+        self.assertEqual(w.tape_samples,0)
+        self.assertFalse(w._dirty)
+
+    def test_delete_imported_audio_never_removes_external_original(self):
+        path=Path(self.temp.name)/'original.wav'
+        sf.write(path,np.zeros(480,np.float32),48000,subtype='FLOAT')
+        original=path.read_bytes()
+        self.w.load_audio_file(path)
+        with patch('guitar_hmi.review.QMessageBox.question',return_value=QMessageBox.Yes), \
+             patch('guitar_hmi.review.trash_recording') as trash:
+            self.assertTrue(self.w._delete_tape())
+            trash.assert_not_called()
+        self.assertEqual(path.read_bytes(),original)
+        self.assertEqual(self.w.tape_samples,0)
+
+    def test_record_save_label_then_save_updates_the_same_recording(self):
+        self._capture()
+        w=self.w
+        self.assertTrue(w._save_waveform())
+        original_path=w.last_saved
+        original_audio=original_path.read_bytes()
+        def label_take(editor):
+            editor._replace([dict(sample=1,string=6,fret=0,uncertain=False)])
+            editor.verified.setChecked(True)
+            self.assertTrue(editor._save())
+            return 0
+        with patch('guitar_hmi.annotation_editor.AnnotationEditor.exec',new=label_take):
+            w._label_plucks()
+        labels=original_path.with_name('annotations.json').read_bytes()
+        w.test_notes.setText('Finished checking plucks')
+        self.assertTrue(w._save_waveform())
+        self.assertTrue(w._save_waveform())
+        self.assertEqual(w.last_saved,original_path)
+        self.assertEqual(len(list(self.saved.glob('*/audio.wav'))),1)
+        self.assertEqual(original_path.read_bytes(),original_audio)
+        self.assertEqual(original_path.with_name('annotations.json').read_bytes(),labels)
+        self.assertEqual(load_labels(original_path,require_verified=True)['events'][0]['sample'],1)
+
+    def test_reopened_review_keeps_saved_model_results_and_capture_provenance(self):
+        self._capture()
+        w=self.w
+        with patch.object(MemorySource,'start'):
+            w._play()
+        w.timer.stop()
+        w.analyzer.tab.add(0.,{0:0},{})
+        w.play_source.pos=w.tape_samples
+        w._play_run['completed']=True
+        self.assertTrue(w._save_waveform())
+        path=w.last_saved
+        before=json.loads(path.with_name('review.json').read_text())
+        with patch('guitar_hmi.review.REVIEW_DIR',self.saved):
+            self.assertTrue(w.load_audio_file(path))
+        self.assertIsNone(w._play_run)
+        w.test_notes.setText('Edited after reopening')
+        self.assertTrue(w._save_waveform())
+        after=json.loads(path.with_name('review.json').read_text())
+        self.assertEqual(w.last_saved,path)
+        self.assertEqual(after['last_playback'],before['last_playback'])
+        self.assertEqual(after['segments'],before['segments'])
+        self.assertEqual(after['segments'][0]['kind'],'live')
+        self.assertEqual(after['test_notes'],'Edited after reopening')
+        self.assertEqual(len(list(self.saved.glob('*/audio.wav'))),1)
+        w._record()
+        self.assertIsNone(w._review_metadata()['last_playback'])
+
+    def test_external_import_is_copied_once_and_original_never_updated(self):
+        path=Path(self.temp.name)/'external.wav'
+        sf.write(path,np.zeros(480,np.float32),48000,subtype='FLOAT')
+        original=path.read_bytes()
+        self.assertTrue(self.w.load_audio_file(path))
+        self.assertIsNone(self.w.last_saved)
+        self.assertTrue(self.w._save_waveform())
+        saved=self.w.last_saved
+        self.w.test_notes.setText('New notes')
+        self.assertTrue(self.w._save_waveform())
+        self.assertEqual(self.w.last_saved,saved)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertEqual(len(list(self.saved.glob('*/audio.wav'))),1)
 
     def test_capture_pause_append_and_save_exact_audio_separately(self):
         w = self.w
@@ -214,14 +470,57 @@ class ReviewWorkflowTests(unittest.TestCase):
              patch.object(self.w, "_save_waveform", side_effect=AssertionError("must reuse the saved review")):
             self.w._label_plucks()
 
+    def test_trimmed_labeler_take_is_adopted_and_later_saves_update_the_copy(self):
+        from guitar_hmi.trimming import save_trimmed_review
+        self._capture()
+        w=self.w
+        w._save_waveform()
+        original=w.last_saved
+        events=[dict(sample=i,string=6,fret=3,uncertain=False) for i in (0,1,2)]
+        save_labels(original,events,verified=True)
+        original_audio=original.read_bytes()
+        original_labels=original.with_name('annotations.json').read_bytes()
+        w.test_notes.setText('Updated notes before trimming')
+        self.assertTrue(w._dirty)
+        def trim_take(editor):
+            editor._set_trim_range(1,3)
+            self.assertTrue(editor._save_trimmed_copy())
+            editor.dirty=False
+            return 0
+        with patch('guitar_hmi.review.REVIEW_DIR',self.saved), \
+             patch('guitar_hmi.annotation_editor.AnnotationEditor.exec',new=trim_take), \
+             patch('guitar_hmi.annotation_editor.QMessageBox.question',return_value=QMessageBox.Save), \
+             patch('guitar_hmi.annotation_editor.save_trimmed_review',
+                   side_effect=partial(save_trimmed_review,directory=self.saved)):
+            w._label_plucks()
+        self.assertNotEqual(w.last_saved,original)
+        self.assertEqual(w.tape_samples,2)
+        self.assertEqual(w.test_notes.text(),'Updated notes before trimming')
+        self.assertIsNone(w._saved_playback)
+        self.assertEqual([e['sample'] for e in load_labels(w.last_saved)['events']],[0,1])
+        self.assertEqual(load_labels(w.last_saved)['status'],'draft')
+        self.assertTrue(w._save_waveform())
+        self.assertTrue(w._save_waveform())
+        self.assertEqual(len(list(self.saved.glob('*/audio.wav'))),2)
+        self.assertEqual(original.read_bytes(),original_audio)
+        self.assertEqual(original.with_name('annotations.json').read_bytes(),original_labels)
+        self.assertIn('trim_source',json.loads(w.last_saved.with_name('review.json').read_text()))
+
     def test_label_editor_uses_the_selected_continuous_model_for_position_suggestions(self):
         self._capture()
-        for profile in ("cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4"):
+        for profile in ("cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5", "cnn_plucks_v6"):
             self.w.analyzer.review_settings = {"kind":profile}
             with patch("guitar_hmi.annotation_editor.AnnotationEditor") as editor:
                 self.w._label_plucks()
                 self.assertEqual(editor.call_args.kwargs["suggestion_profile"],profile)
                 editor.return_value.exec.assert_called_once()
+
+    def test_noncontinuous_review_uses_main_v6_for_pluck_suggestions(self):
+        self._capture()
+        self.w.analyzer.review_settings={'kind':'dsp'}
+        with patch('guitar_hmi.annotation_editor.AnnotationEditor') as editor:
+            self.w._label_plucks()
+        self.assertEqual(editor.call_args.kwargs['suggestion_profile'],'cnn_plucks_v6')
 
     def test_launcher_routes_to_one_review_tool(self):
         import launcher

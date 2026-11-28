@@ -1,5 +1,9 @@
 # Continuously listening pluck CNN — experimental
 
+Main v6 (`cnn_plucks_v6`) is the current default as of November 28. It uses this
+trained detector with different peak selection and acceptance rules. This page
+documents the original `cnn_plucks` preset and the detector's training recipe.
+
 A newer opt-in **Experimental: pluck CNN + context decisions** (`cnn_plucks_v2`)
 improves the decisions after this same detector, using the existing checkpoints.
 See [selective context results](../context_decisions/README.md). The original

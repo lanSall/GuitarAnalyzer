@@ -1,9 +1,10 @@
 # Ringing cancellation — 2026-11-26
 
-Local/uncommitted. Restart the launcher and choose **Experimental: pluck CNN +
-ringing cancellation** (`cnn_plucks_v4`). Earlier choices, including v3, remain
-available. The new option uses the same three checkpoints and the same 250 ms
-post-attack audio requirement. No existing weights were changed.
+V4 is retained as **Benchmark: pluck CNN + ringing cancellation (v4)**
+(`cnn_plucks_v4`) after the November 28 promotion of main v6. Its decision policy
+and three checkpoints remain unchanged. Main v6 inherits this conditional string
+review and adds attack selection/early pitch; both retain the 250 ms post-attack
+audio requirement. The results below document v4's original study.
 
 ## What it fixes
 

@@ -48,7 +48,7 @@ class SuggestionTests(unittest.TestCase):
              patch("guitar_hmi.pluck_suggestions.describe_analyzer", return_value={"kind":"cnn_plucks"}):
             progress = []
             found = suggest_plucks(audio, 48000, progress.append)
-        factory.assert_called_once_with("cnn_plucks", 48000, chords="dsp")
+        factory.assert_called_once_with("cnn_plucks_v6", 48000, chords="dsp")
         self.assertEqual([e["sample"] for e in found["events"]], [9600, 24000, 47520])
         self.assertEqual([e["string"] for e in found["events"]], [6, None, 3])
         self.assertTrue(all(e["uncertain"] for e in found["events"]))
@@ -75,7 +75,7 @@ class SuggestionTests(unittest.TestCase):
     def test_suggestions_use_the_selected_profile_without_changing_detection_times(self):
         analyzer = SimpleNamespace(onsets=SimpleNamespace(emitted=[]),tab=SimpleNamespace(notes=[]),
                                    process=lambda ring: None)
-        for profile in ("cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4"):
+        for profile in ("cnn_plucks_v2", "cnn_plucks_v3", "cnn_plucks_v4", "cnn_plucks_v5", "cnn_plucks_v6"):
             with self.subTest(profile=profile), \
                  patch("guitar_hmi.pluck_suggestions.make_analyzer",return_value=analyzer) as factory, \
                  patch("guitar_hmi.pluck_suggestions.describe_analyzer",return_value={"kind":profile}):

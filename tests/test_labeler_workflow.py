@@ -11,7 +11,7 @@ import numpy as np
 import soundfile as sf
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from guitar_hmi.annotation_editor import AnnotationEditor
 from guitar_hmi.annotations import load_labels, save_labels
@@ -58,6 +58,93 @@ class LabelerWorkflowTests(unittest.TestCase):
         self.assertIsNone(self.w.tab_preview.events[3]['string'])
         self.assertIsNone(self.w.tab_preview.events[3]['fret'])
         self.assertEqual(self.wave.read_bytes(), self.original_audio)
+
+    def click_cell(self, row, column):
+        table = self.w.table
+        point = table.visualItemRect(table.item(row, column)).center()
+        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=point)
+        self.app.processEvents()
+        editor = self.app.focusWidget()
+        self.assertIsInstance(editor, QLineEdit)
+        return editor
+
+    def test_single_click_unknown_cells_type_and_enter_updates_without_confirming(self):
+        self.seed([label(9600,None,None,True),label(24000,2,0,True)])
+        self.show()
+        editor = self.click_cell(0,1)
+        self.assertEqual(editor.text(),'')
+        QTest.keyClicks(editor,'6')
+        QTest.keyClick(editor,Qt.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(self.w.events[0],label(9600,6,None,True))
+        self.assertEqual(self.w.table.currentRow(),0)
+        editor = self.click_cell(0,2)
+        QTest.keyClicks(editor,'0')
+        QTest.keyClick(editor,Qt.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(self.w.events[0],label(9600,6,0,True))
+        self.assertEqual(self.w.table.item(0,3).text(),'E2')
+        self.assertEqual(self.w.string.currentData(),6)
+        self.assertEqual(self.w.fret.value(),0)
+        self.assertEqual(self.w.tab_preview.events,self.w.events)
+        self.assertTrue(self.w.dirty)
+        self.assertTrue(self.w._save())
+        self.assertEqual(load_labels(self.wave)['events'],self.w.events)
+        self.assertEqual(self.wave.read_bytes(),self.original_audio)
+
+    def test_inline_edit_preserves_provenance_and_supports_undo_redo(self):
+        event=dict(label(),suggestion=dict(source='cnn',string=5,fret=0))
+        self.seed([event],verified=True)
+        self.show()
+        editor=self.click_cell(0,2)
+        QTest.keyClicks(editor,'12')
+        QTest.keyClick(editor,Qt.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(self.w.events[0]['fret'],12)
+        self.assertEqual(self.w.events[0]['suggestion'],event['suggestion'])
+        self.assertFalse(self.w.verified.isChecked())
+        self.assertFalse(self.w.events[0]['uncertain'])
+        self.w._undo()
+        self.assertEqual(self.w.events[0],event)
+        self.assertTrue(self.w.verified.isChecked())
+        self.assertFalse(self.w.dirty)
+        self.w._redo()
+        self.assertEqual(self.w.events[0]['fret'],12)
+
+    def test_cell_validation_escape_and_tab_do_not_trigger_label_shortcuts(self):
+        self.seed([label(9600,None,None,True),label(24000,2,0,True)])
+        self.show()
+        before=copy.deepcopy(self.w.events)
+        editor=self.click_cell(0,1)
+        QTest.keyClicks(editor,'9')
+        self.assertFalse(editor.hasAcceptableInput())
+        QTest.keyClick(editor,Qt.Key_Escape)
+        self.app.processEvents()
+        self.assertTrue(self.w.isVisible())
+        self.assertEqual(self.w.events,before)
+        self.assertFalse(self.w.dirty)
+        editor=self.click_cell(0,1)
+        QTest.keyClicks(editor,'4')
+        QTest.keyClick(editor,Qt.Key_Tab)
+        self.app.processEvents()
+        self.assertEqual(self.w.events[0]['string'],4)
+        self.assertEqual(self.w.table.currentColumn(),2)
+        editor=self.app.focusWidget()
+        self.assertIsInstance(editor,QLineEdit)
+        QTest.keyClicks(editor,'5')
+        QTest.keyClick(editor,Qt.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(self.w.events[0],label(9600,4,5,True))
+        self.assertTrue(all(shortcut.isEnabled() for shortcut in self.w._shortcuts))
+        for column in (0,3,4):
+            self.assertFalse(self.w.table.item(0,column).flags() & Qt.ItemIsEditable)
+
+    def test_position_controls_are_directly_above_the_table(self):
+        self.show()
+        self.assertIs(self.w.string.parentWidget(),self.w.table.parentWidget())
+        self.assertIs(self.w.fret.parentWidget(),self.w.table.parentWidget())
+        self.assertLess(self.w.string.geometry().bottom(),self.w.table.geometry().top())
+        self.assertLess(self.w.fret.geometry().bottom(),self.w.table.geometry().top())
 
     def test_clickable_wrapped_tab_selects_exact_label_without_dirtying_or_unverifying(self):
         self.seed([label(1000+i*2000,(i%6)+1,i%6) for i in range(20)], verified=True)

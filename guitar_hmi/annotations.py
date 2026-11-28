@@ -27,6 +27,9 @@ def validate_labels(payload, identity, require_verified=False):
         raise ValueError("Labels must be draft or verified")
     if payload.get("partition", "development") not in ("development", "holdout"):
         raise ValueError("Choose development or holdout labels")
+    if (payload.get('partition') == 'holdout' and
+            isinstance(payload.get('trim_source'), dict) and payload['trim_source'].get('development_used')):
+        raise ValueError('This trim comes from an analyzed take; keep it in the development set')
     events = payload.get("events")
     if not isinstance(events, list):
         raise ValueError("Attack labels must contain an events list")
@@ -70,13 +73,27 @@ def load_labels(audio_path, require_verified=False):
     return validate_labels(payload, audio_identity(audio_path), require_verified)
 
 
+def saved_trim_source(audio_path, identity):
+    """Keep crop lineage even when labels are resaved outside the editor."""
+    for filename in ('review.json', 'annotations.json'):
+        sidecar = Path(audio_path).with_name(filename)
+        if sidecar.exists():
+            payload = json.loads(sidecar.read_text(encoding='utf-8'))
+            if (isinstance(payload, dict) and payload.get('waveform_sha256') == identity['waveform_sha256']
+                    and isinstance(payload.get('trim_source'), dict)):
+                return payload['trim_source']
+    return None
+
+
 def save_labels(audio_path, events, verified=False, no_notes=False, expected_hash=None,
-                partition="development", suggestion_runs=None):
+                partition="development", suggestion_runs=None, trim_source=None):
     identity = audio_identity(audio_path)
     if expected_hash and identity["waveform_sha256"] != expected_hash:
         raise ValueError("The WAV changed while you were labeling it; reopen the recording")
     if partition == "holdout" and (Path(audio_path).parent / "analysis.json").exists():
         raise ValueError("This take already informed development; keep it in the development set")
+    if trim_source is None:
+        trim_source = saved_trim_source(audio_path, identity)
     payload = dict(format=FORMAT, **identity, status="verified" if verified else "draft",
                    partition=partition,
                    reviewed_all=bool(verified), no_notes=bool(no_notes),
@@ -87,6 +104,8 @@ def save_labels(audio_path, events, verified=False, no_notes=False, expected_has
                    events=sorted([dict(e) for e in events], key=lambda e: e["sample"]))
     if suggestion_runs:
         payload["suggestion_runs"] = list(suggestion_runs)
+    if trim_source is not None:
+        payload['trim_source'] = dict(trim_source)
     validate_labels(payload, identity)
     path = Path(audio_path).parent / "annotations.json"
     temporary = path.with_suffix(".json.tmp")

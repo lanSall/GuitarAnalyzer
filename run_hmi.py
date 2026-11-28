@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--mode", choices=["auto", "chords", "picking"], default="auto",
                     help="chords: every pluck is a strum; picking: every pluck is one note; "
                          "auto: decide from how many pitches are heard (can also be switched in the window)")
-    from guitar_hmi.analyzer_options import ANALYZERS, make_analyzer
+    from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, make_analyzer
     ap.add_argument("--analyzer", choices=list(ANALYZERS), help="explicit analyzer selection; overrides legacy --model selection")
     args = ap.parse_args()
 
@@ -72,7 +72,7 @@ def main():
     else:
         source = SimulatedSource(48000, args.seed)
 
-    kind = args.analyzer or ("trained" if args.model is not None else "cnn_plucks_v4")
+    kind = args.analyzer or ("trained" if args.model is not None else DEFAULT_ANALYZER)
     try:
         analyzer = make_analyzer(kind, source.sr, args.model or None, args.chords)
     except (ValueError, OSError) as exc:

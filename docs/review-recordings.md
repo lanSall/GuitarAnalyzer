@@ -2,15 +2,25 @@
 
 Choose a Model in the launcher, then open **Review / record audio**. This combines the old Review recording and Play a recording tools.
 
-For the latest accuracy experiment, choose **Experimental: pluck CNN + ringing
-cancellation** (`cnn_plucks_v4`). Review and label suggestions use that choice and
-record its three checkpoint identities and decision settings. Previous options
-remain available. Suggestions still need checking; review audio is not added
-automatically to training. See [results and remaining errors](../experiments/context_decisions/RINGING_CANCELLATION.md).
+Choose **Main: attack-aware pitch + peak selection (v6)** (`cnn_plucks_v6`) for
+single-note Picking. Fresh launcher/CLI defaults use v6; an existing saved choice
+is preserved, so select it explicitly when upgrading from another preset. Review
+and label suggestions use the selected continuous model and record its three
+checkpoint identities/settings. Standalone label suggestions and the fallback
+for noncontinuous models use main v6. Suggestions remain drafts until checked;
+review audio is not automatically added to training.
 
-Optional **Experimental: sensitive pluck detection (v5)** uses the same models with a lower detector threshold. It recovers more fast exercise notes but has per-take regressions; main v4 remains recommended. See [sensitivity results](../experiments/context_decisions/MAIN_V4_SENSITIVITY.md).
+The former main is retained as **Benchmark: pluck CNN + ringing cancellation (v4)**.
+Optional **Experimental: sensitive pluck detection (v5)** is also available. On the
+five verified Development takes, v5 and v6 tie at 92/96 positions with one extra;
+v4 has 89/96 with one extra. V6 was promoted after the owner's better live
+experience; its policy/weights are unchanged. See [v5's study](../experiments/context_decisions/MAIN_V4_SENSITIVITY.md).
 
-Optional **Experimental: attack-aware pitch + peak selection (v6)** is the latest saved accuracy candidate: 162/172 chart positions with three extras, compared with main v4’s 155/172 with six. Checked 70/70 and older 37/37 positions remain, with their existing extra counts. Main v4 remains the default: v6 produced more false detections in an additional synthetic stress test and still needs live testing. [Study and tradeoffs](../experiments/attack_refinement/README.md).
+The earlier frozen v6 study has 162/172 chart positions with three extras, compared
+with v4's 155/172 with six; checked 70/70 and older 37/37 are preserved. A separate
+471-attack synthetic stress test produces more v6 extras (27 versus v4's 13),
+so keep tracking false detections and test new sessions independently. These
+development measurements are not general accuracy. [Study and tradeoffs](../experiments/attack_refinement/README.md).
 
 Each detected pluck flashes white on its string and fret/open-string marker, with a brief PLUCK label. `pluck ×2`, `×3`, etc. counts consecutive detections of the same note on that string while it remains active. The flash starts when the model reports the result, so it remains visible despite the CNN's delay. Changing note, release, Clear or a fresh playback resets the appropriate count. A missed detection produces no flash.
 
@@ -19,7 +29,9 @@ Each detected pluck flashes white on its string and fret/open-string marker, wit
 3. Press **Replay model [P]** to analyze the take from the beginning with the model selected in the launcher. Each replay builds a fresh analyzer. Pause playback / Resume continues the same run. For a complete prediction record, let playback finish before saving.
 4. Press **Save WAV + notes**. The status shows the saved folder; hover over it for the full path. Unsaved reviews prompt Save / Discard / Cancel when clearing, opening another file, or closing.
 
-Each save creates its own unique folder under the project's **`review_recordings/`**, outside all training datasets:
+**Delete tape…**, beside **Clear tape**, asks for confirmation and moves the saved recording folder—including its WAV, notes and pluck labels—to the Windows Recycle Bin. The window is then emptied. For an unsaved tape or an external import without a saved review copy, it discards only the current tape; imported source files are kept. Pause recording before deleting. Cancel keeps the take, and a failed Recycle Bin operation leaves its audio available in the window. **Clear tape** continues to empty the window while keeping saved files.
+
+The first save creates a folder under the project's **`review_recordings/`**, outside all training datasets. Saving that same recording again updates its notes and latest replay results **in the existing folder**, including after you save its pluck labels. The WAV is not rewritten, so existing annotations stay valid:
 
 ```text
 review_recordings/
@@ -29,9 +41,9 @@ review_recordings/
 ```
 
 - `audio.wav` is a mono floating-point WAV of the exact tape submitted to the analyzer, before model normalization. There is no volume normalization, detection filter, silence trimming or playback-speed conversion when saving. Quiet notes and values above full scale are preserved. Silent takes can be saved too.
-- `review.json` holds your notes, sample rate, duration, source/capture segments, audio hash, analyzer choice, checkpoint paths and hashes. If you replayed, it also holds the latest run's speed, mode changes, predicted positions and whether playback finished. Predictions use string 1 = high E, string 6 = low E, fret 0 = open. They are **model output, not verified labels**. A save before playback finishes contains partial results; save again after completion for a new complete snapshot.
-- Resuming capture changes the tape and clears its previous replay results. Save after replaying the enlarged take to capture matching predictions.
-- Opening a saved review restores its name and test notes if its audio hash matches. It uses the model currently selected in the launcher; it does not silently select an old model from the saved JSON. Previous snapshots are preserved.
+- `review.json` holds your notes, sample rate, duration, source/capture segments, audio hash, analyzer choice, checkpoint paths and hashes. If you replayed, it also holds the latest run's speed, mode changes, predicted positions and whether playback finished. Predictions use string 1 = high E, string 6 = low E, fret 0 = open. They are **model output, not verified labels**. A save before playback finishes contains partial results; save again after completion to update the same recording with the complete results.
+- Resuming capture changes the tape and clears its previous replay results. The next save creates a new recording for the changed audio, leaving the old WAV and its labels intact. Save after replaying the enlarged take to capture matching predictions.
+- Opening a saved review restores its name and test notes if its audio hash matches. It uses the model currently selected in the launcher; it does not silently select an old model from the saved JSON. Saving that reopened review updates its existing folder; its capture provenance and last saved replay remain available until a new replay replaces them. External imports are still copied into review_recordings rather than modifying the source file.
 
 For a later investigation, tell the assistant the saved folder name and describe the failure. The WAV and JSON let it inspect the exact local audio and the model you tested. Nothing uploads automatically, and these takes do not enter training or the labeled exercise evaluators automatically. The folder is gitignored.
 
@@ -89,9 +101,9 @@ Letter/Space shortcuts are disabled while typing in text or numeric fields.
 
 Start with one existing short take, such as Melody1 or the newer G → E minor recording. Open its `audio.wav` in **Review / record audio**, then press **Label actual plucks…**. A newly recorded or externally imported take is saved to a separate review folder first. Existing local review files keep their original folder and labels. Capture/playback stops while labeling.
 
-New unlabeled recordings automatically run the **always-listening pluck CNN** when the label window opens. A progress bar and **Cancel detection** keep this separate from listening/editing. Existing saved labels are loaded as they were; use **Suggest plucks** if you want to scan again. Re-running adds candidates more than 50 ms from existing labels and preserves your edited times and positions. It does not replace the label list.
+New unlabeled recordings automatically run pluck suggestions with the selected continuous model (main v6 by default) when the label window opens. A progress bar and **Cancel detection** keep this separate from listening/editing. Existing saved labels are loaded as they were; use **Suggest plucks** if you want to scan again. Re-running adds candidates more than 50 ms from existing labels and preserves your edited times and positions. It does not replace the label list.
 
-If Review was opened with **Experimental: pluck CNN + context decisions**, that selected version supplies the position guesses. Both versions use the same continuous attack detector. The saved assistance history records the actual preset, decision settings and checkpoint hashes. Every proposed marker still needs human checking.
+Review preserves explicitly selected v4/v5/v6 or other continuous pluck presets for suggestions. Their shared trained checkpoints can use different attack/decision policies; v6 adds peak competition and early pitch. If the selected monitor model cannot provide continuous suggestions, main v6 supplies them. Saved assistance history records the actual preset/settings/checkpoint hashes. Every proposed marker still needs human checking.
 
 1. Select an orange **Check** row, click a pluck in **Your labels — tablature**, or click its marker in **Whole recording**. The tool suggests string/fret where the current analyzer accepted a note. Other detected attacks still get a marker with **Choose…** for unknown positions, including candidates rejected by the live note checks. Set **Before cursor** and **After cursor** to choose the listening window in seconds (defaults: 0.15 s before and 0.45 s after). The shaded overview, close-up and displayed start/end/total duration show the selected audio. The range stops at the recording's edges.
 2. Click the start of the new pitched vibration in the close-up. Avoid choosing the loudest peak later in the note or the earlier finger-touch noise. Zoom with the mouse wheel if useful; the time control also allows small adjustments.
@@ -151,14 +163,40 @@ still apply.
 
 For slower checking, choose **¼×, ½× or ¾×** in **Speed**, beside Listen around cursor; **1×** is normal. The range display shows both the selected recording duration and the longer playback duration. Slowing is tape-style, so pitch also drops. The pink bar stays aligned with the original recording time, and the yellow label cursor stays fixed. Changing speed stops the old preview; press Listen again. Playback uses the normal output sample rate at every speed and does not alter the saved WAV or labels.
 
-Labels are saved as `annotations.json` beside that take's `audio.wav` and `review.json`. They contain exact sample offsets, string/fret, uncertainty, draft/verified status, and the WAV hash. Assisted drafts also record the suggestion model/checkpoint identities, detector setting and original proposals; correcting a suggestion retains its origin. Unknown or uncertain labels cannot be verified. The evaluator records the annotation method and assistance history, since suggestions can bias human labels. Audio and previous model results are unchanged. Save/Discard/Cancel also protects unfinished label edits when closing or pressing Escape. These labels do not automatically enter training. Each later WAV save is a new snapshot with its own labels; reopen the original labeled folder to continue working on it.
+Labels are saved as `annotations.json` beside that take's `audio.wav` and `review.json`. They contain exact sample offsets, string/fret, uncertainty, draft/verified status, and the WAV hash. Assisted drafts also record the suggestion model/checkpoint identities, detector setting and original proposals; correcting a suggestion retains its origin. Unknown or uncertain labels cannot be verified. The evaluator records the annotation method and assistance history, since suggestions can bias human labels. Audio and previous model results are unchanged. Save/Discard/Cancel also protects unfinished label edits when closing or pressing Escape. These labels do not automatically enter training. Saving unchanged audio updates the current saved take and preserves its labels; changed or appended audio creates a separate take.
+
+### Trim a recording in the pluck labeler
+
+Click **Trim audio…** beside the attack-time controls. The purple region in the
+whole-recording waveform marks the audio to keep. Drag its edges, enter the
+**Keep from / to** times, or move the yellow cursor and press **Start at cursor**
+or **End at cursor**. **Reset** selects the whole recording again. The footer
+shows the retained duration and how many plucks fall inside or outside the range.
+This trims the beginning/end; it does not cut sections out of the middle.
+
+Click **Save trimmed copy** and confirm to save a new take in `review_recordings`.
+The original WAV and its saved labels stay available. Labels currently in the
+editor, including unsaved changes, are kept if their attack is at or after the
+start and strictly before the end. Their times shift by the removed opening
+audio. String/fret, uncertainty and original suggestion history are preserved.
+The copy starts as a draft: check it before marking the whole recording verified.
+An empty crop is not automatically declared to contain no notes.
+
+The labeler switches to this saved copy and starts fresh label Undo/Redo history.
+When you close the labeler, the main review screen also switches to it. Later
+**Save labels** or **Save WAV + notes** updates that copy as usual. Cancelling the
+trim confirmation leaves the current take unchanged. The new sidecars record
+the source WAV hash and exact crop bounds; old full-recording replay results are
+not attached to the shorter audio. Trims of analyzed Development takes remain
+Development, including after another trim. No recordings are trimmed until you
+explicitly save the trimmed copy.
 
 For the first session, label the first three plucks and save a **draft** to get comfortable, then finish that whole take before marking it verified. Existing takes are sufficient to start. Later, add short soft/normal alternating-string and repeat takes with both pick and fingers, plus a quiet/handling-only negative take. Reserve genuinely new sessions for **Holdout** and keep those out of tuning and training. The tool prevents takes with an existing `analysis.json` from being designated untouched holdout, but that check cannot establish their complete training or development history.
 
 Once at least one take is verified, freeze a baseline:
 
 ```powershell
-python -m experiments.evaluate_annotations --profiles cnn_context --report models/experiments/annotated_baseline_v1.json
+python -m experiments.evaluate_annotations --profiles cnn_plucks_v6 --report models/experiments/annotated_baseline_v6.json
 ```
 
 The evaluator uses verified **Development** labels by default, skips drafts and Holdout, and pairs attacks by time alone within ±50 ms. Pitch/string cannot influence the pairing. It reports missed and extra attacks, matched wrong pitches, correct pitches on wrong positions, and exact positions; counts and rates remain separate. It also records WAV/annotation/checkpoint/source-code hashes, detector diagnostics, processing time and audio decision delay. Existing report files are never overwritten. Audio decision delay excludes physical input/output and UI delay. A close pair of attacks can remain ambiguous within the chosen tolerance.
@@ -172,6 +210,6 @@ The ten-minute take limit still applies. Playback speed changes viewing/listenin
 Command line:
 
 ```powershell
-python run_review.py --device "USB Audio CODEC" --channel 1 --analyzer cnn_context
-python run_review.py --file "review_recordings\YOUR_SAVED_FOLDER\audio.wav" --analyzer cnn_context
+python run_review.py --device "USB Audio CODEC" --channel 1 --analyzer cnn_plucks_v6
+python run_review.py --file "review_recordings\YOUR_SAVED_FOLDER\audio.wav" --analyzer cnn_plucks_v6
 ```

@@ -6,11 +6,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "models" / "string_model.pt"
 CONTEXT_MODEL = ROOT / "models" / "experiments" / "context_notes.pt"
 PLUCK_MODEL = ROOT / "models" / "experiments" / "pluck_cnn_v1.pt"
+DEFAULT_ANALYZER = "cnn_plucks_v6"
 ANALYZERS = {
     "dsp": "DSP baseline",
-    "cnn_plucks_v4": "Main: pluck CNN + ringing cancellation (v4)",
+    "cnn_plucks_v6": "Main: attack-aware pitch + peak selection (v6)",
+    "cnn_plucks_v4": "Benchmark: pluck CNN + ringing cancellation (v4)",
     "cnn_plucks_v5": "Experimental: sensitive pluck detection (v5)",
-    "cnn_plucks_v6": "Experimental: attack-aware pitch + peak selection (v6)",
     "trained": "Benchmark: original DSP pitch + trained string/chord models",
     "cnn_context": "Experimental: before/after-context rescue",
     "cnn_plucks": "Experimental: always-listening pluck CNN",
@@ -120,7 +121,7 @@ def make_analyzer(kind, sr, model_path=None, chords="auto"):
     if kind == "cnn_plucks_v6":
         from experiments.attack_refinement.analyzer import AttackRefinementAnalyzer,SELECTED_POLICY
         analyzer = AttackRefinementAnalyzer(sr,path,**SELECTED_POLICY)
-        analyzer.name = "EXPERIMENT: attack-aware pitch + peak selection (v6)"
+        analyzer.name = "Attack-aware pitch + peak selection (v6)"
         return analyzer
     if kind == "cnn_plucks":
         from experiments.pluck_cnn.detector import make_analyzer as make_pluck_analyzer

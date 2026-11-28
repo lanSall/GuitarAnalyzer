@@ -1,5 +1,8 @@
 # Selective context decisions — experimental, 2026-11-26
 
+Main v6 (`cnn_plucks_v6`) is the current default as of November 28. This page
+documents the retained v2 comparison and its original measurements.
+
 Newer opt-in `cnn_plucks_v3` adds spectral/context agreement and an earlier
 string view. V2 remains unchanged. See [the follow-up study and wider options](PITCH_AGREEMENT.md).
 

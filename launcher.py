@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from guitar_hmi.ui import STYLE
-from guitar_hmi.analyzer_options import ANALYZERS, PICKING_ANALYZERS, RETIRED_ANALYZERS
+from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, PICKING_ANALYZERS, RETIRED_ANALYZERS
 
 ROOT = Path(__file__).resolve().parent
 DATASET = ROOT / "dataset"
@@ -100,12 +100,12 @@ class Launcher(QMainWindow):
         self.model_choice = QComboBox()
         for key, text in ANALYZERS.items():
             self.model_choice.addItem(text, key)
-        previous = ("trained" if self.settings.value("use_model", "false") == "true" else "dsp") if self.settings.contains("use_model") else "cnn_plucks_v4"
+        previous = ("trained" if self.settings.value("use_model", "false") == "true" else "dsp") if self.settings.contains("use_model") else DEFAULT_ANALYZER
         selected = self.settings.value("analyzer", previous)
         selected = RETIRED_ANALYZERS.get(selected, selected)
         self.model_choice.setCurrentIndex(max(0, self.model_choice.findData(selected)))
-        self.model_choice.setToolTip("Main v4 is recommended for single-note Picking, with 250 ms of post-attack audio. "
-                                       "The original trained model remains available as a benchmark and for chords. "
+        self.model_choice.setToolTip("Main v6 is recommended for single-note Picking, with 250 ms of post-attack audio. "
+                                       "V4 remains available as a benchmark; the original trained model also supports chords. "
                                        "Other experimental choices remain available for comparison.")
         self.mode = QComboBox()
         for key, text in (("auto", "Auto"), ("chords", "Chords"), ("picking", "Picking")):
@@ -145,7 +145,7 @@ class Launcher(QMainWindow):
             ("Simulator monitor", "Same display, driven by a simulated guitar (no hardware needed)", self.sim_monitor),
             ("Record training data", "Notes, chords, mistakes, let-ring, soft/fast validation and repeated notes", self.record_live),
             ("Try the recorder with the simulator", "A simulated player follows the prompts", self.record_sim),
-            ("Accuracy benchmark", "Score the analyzer against simulated ground truth", self.benchmark),
+            ("Accuracy benchmark", "Compare models on verified recordings or synthetic stress tests", self.benchmark),
             ("Open dataset folder", "Clips, labels.csv and full session recordings", self.open_dataset),
             ("Create desktop shortcut", "Start Guitar Analyzer from your desktop", self.create_shortcut),
         ]
@@ -256,7 +256,7 @@ class Launcher(QMainWindow):
             self._run("Review / record audio", "run_review.py", args + ["--file", path] + self._model_args())
 
     def benchmark(self):
-        self._run("Benchmark", "sim_benchmark.py", ["--events", "100"])
+        self._run("Benchmark", "run_benchmark.py", ["--analyzer", self.model_choice.currentData()])
 
     def open_dataset(self):
         DATASET.mkdir(exist_ok=True)

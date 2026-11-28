@@ -1,1 +1,1 @@
-"""Independent attack-window and false-event studies; main v4 stays frozen."""
+"""Main v6 attack-window policy and independent comparison studies."""

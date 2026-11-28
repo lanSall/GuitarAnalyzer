@@ -5,17 +5,55 @@ import copy
 import numpy as np
 import pyqtgraph as pg
 import soundfile as sf
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QColor, QIntValidator, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox,
-    QProgressBar, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QLineEdit, QProgressBar, QScrollArea, QSplitter, QStyledItemDelegate,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .annotations import FORMAT, audio_identity, load_labels, save_labels, validate_labels
+from .analyzer_options import DEFAULT_ANALYZER
 from .pluck_suggestions import suggest_plucks, merge_suggestions
 from .audio_preview import AudioPreview
 from .label_tab import LabelTab
 from .guitar import OPEN_MIDI, note_name
+from .trimming import save_trimmed_review
+
+
+class PositionCellDelegate(QStyledItemDelegate):
+    editing_started = Signal()
+    editing_finished = Signal()
+
+    def __init__(self, apply_value, parent):
+        super().__init__(parent)
+        self.apply_value = apply_value
+        self.closeEditor.connect(lambda *_: self.editing_finished.emit())
+
+    def createEditor(self, parent, option, index):
+        editor = QLineEdit(parent)
+        minimum, maximum = (1, 6) if index.column() == 1 else (0, 19)
+        editor.setValidator(QIntValidator(minimum, maximum, editor))
+        self.editing_started.emit()
+        return editor
+
+    def setEditorData(self, editor, index):
+        value = index.data(Qt.EditRole)
+        editor.setText(str(value) if str(value).isdigit() else '')
+        editor.selectAll()
+
+    def setModelData(self, editor, model, index):
+        if editor.hasAcceptableInput():
+            self.apply_value(index.row(), index.column(), int(editor.text()))
+
+
+class TrimTimeBox(QDoubleSpinBox):
+    def event(self, event):
+        # Enter commits a trim boundary; it must not confirm a pluck label.
+        if event.type() == QEvent.ShortcutOverride and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            event.accept()
+            return True
+        return super().event(event)
 
 
 class SuggestionWorker(QThread):
@@ -23,7 +61,7 @@ class SuggestionWorker(QThread):
     failed = Signal(str)
     progress = Signal(int)
 
-    def __init__(self, audio, sr, parent=None, profile="cnn_plucks"):
+    def __init__(self, audio, sr, parent=None, profile=DEFAULT_ANALYZER):
         super().__init__(parent)
         self.audio, self.sr = audio, sr
         self.profile = profile
@@ -41,8 +79,10 @@ class SuggestionWorker(QThread):
 
 
 class AnnotationEditor(QDialog):
+    trimmed_copy_saved = Signal(str)
+
     def __init__(self, audio_path, test_notes="", parent=None, *, auto_suggest=True,
-                 suggestion_profile="cnn_plucks"):
+                 suggestion_profile=DEFAULT_ANALYZER):
         super().__init__(parent)
         self.audio_path = Path(audio_path)
         self.identity = audio_identity(self.audio_path)
@@ -50,6 +90,7 @@ class AnnotationEditor(QDialog):
         saved = load_labels(self.audio_path)
         self.events = (saved or {}).get("events", [])
         self.suggestion_runs = (saved or {}).get("suggestion_runs", [])
+        self.trim_source = (saved or {}).get("trim_source")
         self._auto_suggest = auto_suggest and saved is None
         self.suggestion_profile = suggestion_profile
         self._suggest_worker = None
@@ -112,16 +153,18 @@ class AnnotationEditor(QDialog):
         self.overview = pg.PlotWidget(title="Whole recording — click to choose an attack")
         self.overview.setMinimumHeight(85)
         self.overview.setMaximumHeight(125)
-        hop = max(1, len(self.audio) // 40000)
-        blocks = self.audio[:len(self.audio) // hop * hop].reshape(-1, hop)
-        envelope = np.column_stack([blocks.min(axis=1), blocks.max(axis=1)]).ravel()
-        x = np.repeat(np.arange(len(blocks)) * hop / self.sr, 2)
-        self.overview.plot(x, envelope, pen="#38bdf8")
-        self.overview.setXRange(0, len(self.audio) / self.sr, padding=0)
+        self.overview_curve = self.overview.plot(pen="#38bdf8")
+        self._update_overview()
         self.listen_region = pg.LinearRegionItem(movable=False,
             brush=(250, 204, 21, 30), pen=pg.mkPen("#a16207"))
         self.listen_region.setZValue(-5)
         self.overview.addItem(self.listen_region)
+        self.trim_region = pg.LinearRegionItem((0, len(self.audio)/self.sr),
+            bounds=(0, len(self.audio)/self.sr), brush=(167, 139, 250, 35),
+            pen=pg.mkPen('#a78bfa', width=2))
+        self.trim_region.setZValue(15)
+        self.trim_region.hide()
+        self.overview.addItem(self.trim_region)
         self.detail = pg.PlotWidget(title="Close-up — yellow = attack time; pink = audio playback")
         self.detail.setMinimumHeight(130)
         self.detail.setMaximumHeight(190)
@@ -175,10 +218,12 @@ class AnnotationEditor(QDialog):
             button.clicked.connect(lambda checked=False, amount=amount: self._nudge(amount))
             controls.addWidget(button)
             self.nudge_buttons.append(button)
-        for w in (QLabel("String"), self.string,
-                  QLabel("Fret"), self.fret, self.uncertain):
-            controls.addWidget(w)
+        controls.addWidget(self.uncertain)
         controls.addStretch()
+        self.trim_btn = QPushButton('Trim audio…')
+        self.trim_btn.setCheckable(True)
+        self.trim_btn.setToolTip('Choose a range to keep and save it with its labels as a new recording.')
+        controls.addWidget(self.trim_btn)
         wave_layout.addLayout(controls)
         listening = QHBoxLayout()
         self.listen_before = QDoubleSpinBox()
@@ -215,6 +260,35 @@ class AnnotationEditor(QDialog):
         self.listen_before.valueChanged.connect(self._show_cursor)
         self.listen_after.valueChanged.connect(self._show_cursor)
         self.listen_speed.currentIndexChanged.connect(self._show_cursor)
+        self.trim_panel = QWidget()
+        trim_layout = QHBoxLayout(self.trim_panel)
+        trim_layout.setContentsMargins(0, 0, 0, 0)
+        self.trim_start, self.trim_end = TrimTimeBox(), TrimTimeBox()
+        for box in (self.trim_start, self.trim_end):
+            box.setDecimals(6)
+            box.setRange(0, len(self.audio)/self.sr)
+            box.setSingleStep(.01)
+            box.setSuffix(' s')
+            box.setKeyboardTracking(False)
+            box.setMaximumWidth(140)
+            box.valueChanged.connect(self._trim_fields_changed)
+        self.trim_end.setValue(len(self.audio)/self.sr)
+        self.trim_start_btn = QPushButton('Start at cursor')
+        self.trim_end_btn = QPushButton('End at cursor')
+        self.trim_start_btn.clicked.connect(lambda: self.trim_start.setValue(self.time.value()))
+        self.trim_end_btn.clicked.connect(lambda: self.trim_end.setValue(self.time.value()))
+        self.trim_reset_btn = QPushButton('Reset')
+        self.trim_reset_btn.clicked.connect(lambda: self._set_trim_range(0, len(self.audio)))
+        self.trim_save_btn = QPushButton('Save trimmed copy')
+        self.trim_save_btn.clicked.connect(self._save_trimmed_copy)
+        for widget in (QLabel('Keep from'), self.trim_start, QLabel('to'), self.trim_end,
+                       self.trim_start_btn, self.trim_end_btn, self.trim_reset_btn, self.trim_save_btn):
+            trim_layout.addWidget(widget)
+        trim_layout.addStretch()
+        wave_layout.addWidget(self.trim_panel)
+        self.trim_panel.hide()
+        self.trim_btn.toggled.connect(self._toggle_trim)
+        self.trim_region.sigRegionChanged.connect(self._trim_region_changed)
         label_panel = QWidget()
         label_layout = QVBoxLayout(label_panel)
         label_layout.setContentsMargins(0, 0, 0, 0)
@@ -253,15 +327,31 @@ class AnnotationEditor(QDialog):
         self.tab_scroll.setWidget(self.tab_preview)
         tab_layout.addWidget(self.tab_scroll, 1)
         self.labels_splitter.addWidget(tab_panel)
+        table_panel = QWidget()
+        table_layout = QVBoxLayout(table_panel)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_controls = QHBoxLayout()
+        for widget in (QLabel("String"), self.string, QLabel("Fret"), self.fret):
+            table_controls.addWidget(widget)
+        table_controls.addStretch()
+        table_layout.addLayout(table_controls)
         self.table = QTableWidget(0, 5)
         self.table.setMinimumSize(365, 140)
         self.table.setHorizontalHeaderLabels(["Time (s)", "String", "Fret", "Note", "Review"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setEditTriggers(QTableWidget.DoubleClicked | QTableWidget.EditKeyPressed |
+                                   QTableWidget.AnyKeyPressed)
+        delegate = PositionCellDelegate(self._edit_position_cell, self.table)
+        delegate.editing_started.connect(lambda: self._table_editing(True))
+        delegate.editing_finished.connect(lambda: self._table_editing(False))
+        self.table.setItemDelegateForColumn(1, delegate)
+        self.table.setItemDelegateForColumn(2, delegate)
+        self.table.cellClicked.connect(self._open_position_cell)
         self.table.itemSelectionChanged.connect(self._select)
-        self.labels_splitter.addWidget(self.table)
+        table_layout.addWidget(self.table, 1)
+        self.labels_splitter.addWidget(table_panel)
         self.labels_splitter.setSizes([720, 430])
         self.labels_splitter.setStretchFactor(0, 3)
         self.labels_splitter.setStretchFactor(1, 2)
@@ -317,6 +407,128 @@ class AnnotationEditor(QDialog):
             self._auto_suggest = False
             QTimer.singleShot(0, self._auto_detect)
 
+    def _update_overview(self):
+        hop = max(1, len(self.audio)//40000)
+        blocks = self.audio[:len(self.audio)//hop*hop].reshape(-1, hop)
+        envelope = np.column_stack([blocks.min(axis=1), blocks.max(axis=1)]).ravel()
+        x = np.repeat(np.arange(len(blocks))*hop/self.sr, 2)
+        self.overview_curve.setData(x, envelope)
+        self.overview.setXRange(0, len(self.audio)/self.sr, padding=0)
+
+    def _toggle_trim(self, enabled):
+        self.trim_panel.setVisible(enabled)
+        self.trim_region.setVisible(enabled)
+        self.detail.setMinimumHeight(115 if enabled else 130)
+        self._stop_preview()
+        self._sync_trim()
+        if not enabled:
+            self.status.setText('Save a draft while working. Only fully checked labels enter the benchmark.')
+
+    def _trim_bounds(self):
+        return tuple(max(0, min(len(self.audio), round(box.value()*self.sr)))
+                     for box in (self.trim_start, self.trim_end))
+
+    def _set_trim_range(self, start, end):
+        for box, sample in ((self.trim_start, start), (self.trim_end, end)):
+            box.blockSignals(True)
+            box.setValue(sample/self.sr)
+            box.blockSignals(False)
+        self._trim_fields_changed()
+
+    def _trim_fields_changed(self, *_):
+        start, end = self._trim_bounds()
+        self.trim_region.blockSignals(True)
+        self.trim_region.setRegion((start/self.sr, end/self.sr))
+        self.trim_region.blockSignals(False)
+        # The spin boxes can be built before the footer/actions exist.
+        if hasattr(self, 'trim_save_btn'):
+            self._sync_trim()
+
+    def _trim_region_changed(self):
+        self._set_trim_range(*(round(value*self.sr) for value in self.trim_region.getRegion()))
+
+    def _sync_trim(self):
+        start, end = self._trim_bounds()
+        busy = self._suggest_worker is not None
+        self.trim_btn.setEnabled(not busy)
+        self.trim_panel.setEnabled(not busy)
+        valid = start < end and (start > 0 or end < len(self.audio))
+        self.trim_save_btn.setEnabled(not busy and valid)
+        if self.trim_btn.isChecked() and not busy:
+            if end <= start:
+                self.status.setText('Choose an end time after the start time.')
+                return
+            kept = sum(start <= e['sample'] < end for e in self.events)
+            self.status.setText(f'Keep {max(0,end-start)/self.sr:.3f} s · {kept} plucks kept · '
+                                f'{len(self.events)-kept} outside range. Drag the purple edges or set times.')
+
+    def _save_trimmed_copy(self):
+        if self._suggest_worker is not None:
+            return False
+        self.trim_start.interpretText()
+        self.trim_end.interpretText()
+        start, end = self._trim_bounds()
+        if not start < end or (start == 0 and end == len(self.audio)):
+            return False
+        self._stop_preview()
+        kept = sum(start <= e['sample'] < end for e in self.events)
+        answer = QMessageBox.question(self, 'Save trimmed recording?',
+            f'Keep {start/self.sr:.6f}–{end/self.sr:.6f} s ({(end-start)/self.sr:.3f} s)?\n'
+            f'The new copy will contain {kept} plucks; {len(self.events)-kept} outside this range '
+            'will be left out. Times will start at zero.\n\n'
+            'Your original recording and its saved labels stay available. Current labels inside '
+            'the range are saved with the new copy as a draft. You will switch to that copy; '
+            'label Undo/Redo starts fresh.', QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel)
+        if answer != QMessageBox.Save:
+            return False
+        selected = self._selected_sample()
+        try:
+            path = save_trimmed_review(self.audio_path, start, end, self.events,
+                expected_hash=self.identity['waveform_sha256'], partition=self.partition.currentData(),
+                no_notes=self.no_notes.isChecked(), suggestion_runs=self.suggestion_runs)
+            self._adopt_trimmed_copy(path, selected-start if selected is not None else None)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, 'Could not trim recording', str(exc))
+            return False
+        self.trimmed_copy_saved.emit(str(path))
+        self.status.setText('Saved trimmed copy. Original kept. Check the new recording before verifying it.')
+        return True
+
+    def _adopt_trimmed_copy(self, path, selected_sample):
+        identity = audio_identity(path)
+        audio, sr = sf.read(path, dtype='float32')
+        saved = load_labels(path)
+        self.audio_path, self.identity, self.audio, self.sr = Path(path), identity, audio, sr
+        self.events, self.suggestion_runs = saved['events'], saved.get('suggestion_runs', [])
+        self.trim_source = saved['trim_source']
+        self.setWindowTitle('Label actual plucks — ' + self.audio_path.parent.name)
+        for widget, value in ((self.verified, False), (self.no_notes, saved['no_notes'])):
+            widget.blockSignals(True)
+            widget.setChecked(value)
+            widget.blockSignals(False)
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self.time.blockSignals(True)
+        self.time.setRange(0, (len(audio)-1)/sr)
+        self.time.setValue(max(0, selected_sample or 0)/sr)
+        self.time.blockSignals(False)
+        for box in (self.trim_start, self.trim_end):
+            box.blockSignals(True)
+            box.setRange(0, len(audio)/sr)
+            box.blockSignals(False)
+        self.trim_region.setBounds((0, len(audio)/sr))
+        self._set_trim_range(0, len(audio))
+        self.trim_btn.setChecked(False)
+        self._update_overview()
+        self._saved_state = self._state()
+        self._last_state = copy.deepcopy(self._saved_state)
+        self.dirty = False
+        if not any(e['sample'] == selected_sample for e in self.events):
+            selected_sample = self.events[0]['sample'] if self.events else None
+        self._refresh(selected_sample)
+        self._show_cursor()
+        self._auto_listen_timer.stop()
+
     def _install_shortcuts(self):
         self._shortcuts = []
         bindings = [('Space', self._listen), ('Return', self._confirm), ('Enter', self._confirm),
@@ -343,6 +555,38 @@ class AnnotationEditor(QDialog):
             'Ctrl+S — save labels\nCtrl+Z — undo\nCtrl+Shift+Z or Ctrl+Y — redo\n\n'
             'Cursor movement changes the label only when you Update or Confirm. '
             'The tab follows label order; times below the frets are exact recording times.')
+
+    def _table_editing(self, editing):
+        # Enter/Delete/Undo belong to the cell editor while typing, not label actions.
+        for shortcut in self._shortcuts:
+            shortcut.setEnabled(not editing)
+
+    def _open_position_cell(self, row, column):
+        if column in (1, 2) and self._suggest_worker is None:
+            self.table.editItem(self.table.item(row, column))
+
+    def _edit_position_cell(self, row, column, value):
+        if self._suggest_worker is not None or column not in (1, 2) or not 0 <= row < len(self.events):
+            return
+        field = 'string' if column == 1 else 'fret'
+        minimum, maximum = (1, 6) if column == 1 else (0, 19)
+        if not minimum <= value <= maximum or self.events[row][field] == value:
+            return
+        previous_selection = self._selected_sample()
+        self.events[row] = dict(self.events[row], **{field: value})
+        self._record_edit(previous_selection=previous_selection)
+        # Keep the editor/index alive so Enter and Tab commit normally.
+        self.table.item(row, column).setText(str(value))
+        self.table.item(row, column).setToolTip(str(value))
+        event = self.events[row]
+        pitch = (note_name(OPEN_MIDI[6-event['string']]+event['fret'])
+                 if event['string'] is not None and event['fret'] is not None else '—')
+        self.table.item(row, 3).setText(pitch)
+        self.table.item(row, 3).setToolTip(pitch)
+        if self.table.currentRow() == row:
+            self.string.setCurrentIndex(self.string.findData(event['string']))
+            self.fret.setValue(event['fret'] if event['fret'] is not None else -1)
+        self.tab_preview.set_labels(self.events, self.sr, self.table.currentRow())
 
     def _selected_sample(self):
         row = self.table.currentRow()
@@ -435,6 +679,7 @@ class AnnotationEditor(QDialog):
         self.previous_btn.setEnabled(not busy and bool(self.events) and row != 0)
         self.next_btn.setEnabled(not busy and bool(self.events) and row < len(self.events)-1)
         self.next_uncertain_btn.setEnabled(not busy and any(e['uncertain'] for e in self.events))
+        self._sync_trim()
 
     def _auto_detect(self):
         if self.isVisible():
@@ -469,6 +714,7 @@ class AnnotationEditor(QDialog):
             widget.setEnabled(not busy)
         self._sync_actions()
 
+    @Slot(object)
     def _suggestions_ready(self, result):
         if self._close_after_suggestions or (self._suggest_worker is not None
                 and self._suggest_worker.isInterruptionRequested()):
@@ -479,14 +725,17 @@ class AnnotationEditor(QDialog):
                                "correct the time/string/fret and Confirm + next. Add any missed plucks.")
             self._next_uncertain()
 
+    @Slot(str)
     def _suggestions_failed(self, message):
         if self._close_after_suggestions:
             return
         self.status.setText("Could not suggest plucks. Your labels are unchanged; you can still add plucks manually.")
         QMessageBox.warning(self, "Could not suggest plucks", message)
 
+    @Slot()
     def _suggestions_finished(self):
         worker = self._suggest_worker
+        worker.wait()
         cancelled = worker.isInterruptionRequested()
         self._suggest_worker = None
         worker.deleteLater()
@@ -695,6 +944,8 @@ class AnnotationEditor(QDialog):
                     str(event["fret"]) if event["fret"] is not None else "Choose…",
                     pitch, "Check" if event["uncertain"] else "Checked"]):
                 item = QTableWidgetItem(text)
+                if col not in (1, 2):
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 item.setToolTip('Needs review — check time, string and fret, then Confirm + next.'
                                 if col == 4 and event['uncertain'] else text)
                 item.setTextAlignment(Qt.AlignCenter)
@@ -728,7 +979,7 @@ class AnnotationEditor(QDialog):
         try:
             payload = save_labels(self.audio_path, self.events, self.verified.isChecked(),
                 self.no_notes.isChecked(), self.identity["waveform_sha256"], self.partition.currentData(),
-                suggestion_runs=self.suggestion_runs)
+                suggestion_runs=self.suggestion_runs, trim_source=self.trim_source)
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Could not save labels", str(exc))
             return False

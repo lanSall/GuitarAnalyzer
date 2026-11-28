@@ -5,7 +5,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+import sys
 
 import numpy as np
 import torch
@@ -13,7 +15,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 import launcher
-from guitar_hmi.analyzer_options import ANALYZERS, RETIRED_ANALYZERS, ROOT, make_analyzer
+from guitar_hmi.analyzer_options import ANALYZERS, DEFAULT_ANALYZER, RETIRED_ANALYZERS, ROOT, make_analyzer
 from guitar_hmi.analysis import DspAnalyzer
 from guitar_hmi.sources import RingBuffer
 from experiments.cnn_analyzer import CnnAnalyzer
@@ -25,8 +27,10 @@ class AnalyzerOptionTests(unittest.TestCase):
             settings = QSettings(str(Path(directory) / "main.ini"), QSettings.IniFormat)
             with patch.object(launcher, "QSettings", return_value=settings), patch.object(launcher.Launcher, "refresh_devices"):
                 w = launcher.Launcher()
-                self.assertEqual(w.model_choice.currentData(), "cnn_plucks_v4")
-                self.assertEqual(w._model_args(), ["--analyzer", "cnn_plucks_v4", "--mode", "picking"])
+                self.assertEqual(w.model_choice.currentData(), "cnn_plucks_v6")
+                self.assertEqual(w._model_args(), ["--analyzer", "cnn_plucks_v6", "--mode", "picking"])
+                self.assertEqual(DEFAULT_ANALYZER,"cnn_plucks_v6")
+                self.assertIn('Main:',w.model_choice.currentText())
                 self.assertNotIn("Experimental", w.model_choice.currentText())
                 w.model_choice.setCurrentIndex(w.model_choice.findData("trained"))
                 w._model_args()
@@ -35,6 +39,42 @@ class AnalyzerOptionTests(unittest.TestCase):
                 self.assertEqual(w.model_choice.currentData(), "trained")
                 self.assertIn("Benchmark", w.model_choice.currentText())
                 w.close()
+
+    def test_saved_v4_benchmark_selection_is_preserved_after_promotion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings=QSettings(str(Path(directory)/'v4.ini'),QSettings.IniFormat)
+            settings.setValue('analyzer','cnn_plucks_v4')
+            with patch.object(launcher,'QSettings',return_value=settings),patch.object(launcher.Launcher,'refresh_devices'):
+                w=launcher.Launcher()
+                self.assertEqual(w.model_choice.currentData(),'cnn_plucks_v4')
+                self.assertIn('Benchmark:',w.model_choice.currentText())
+                self.assertEqual(w._model_args(),['--analyzer','cnn_plucks_v4','--mode','picking'])
+                w.close()
+
+    def test_monitor_and_review_cli_default_to_v6_and_preserve_explicit_legacy_choices(self):
+        import run_hmi,run_review
+        for module in (run_hmi,run_review):
+            for extra,expected in (([],DEFAULT_ANALYZER),(['--analyzer','cnn_plucks_v4'],'cnn_plucks_v4'),
+                                   (['--model'],'trained')):
+                with self.subTest(command=module.__name__,extra=extra):
+                    window=Mock()
+                    analyzer=SimpleNamespace(picking_only=True,mode='picking')
+                    source=Mock(sr=48000)
+                    base=['--source','live'] if module is run_hmi else []
+                    def review_factory(live,build):
+                        build()
+                        return window
+                    with patch.object(sys,'argv',[module.__name__,*base,*extra]), \
+                         patch('guitar_hmi.analyzer_options.make_analyzer',return_value=analyzer) as factory, \
+                         patch('guitar_hmi.analyzer_options.describe_analyzer',return_value={}), \
+                         patch('guitar_hmi.sources.LiveSource',return_value=source), \
+                         patch('guitar_hmi.ui.MainWindow',return_value=window), \
+                         patch('guitar_hmi.review.ReviewWindow',side_effect=review_factory), \
+                         patch('PySide6.QtWidgets.QApplication') as app, self.assertRaises(SystemExit) as stopped:
+                        app.return_value.exec.return_value=0
+                        module.main()
+                    self.assertEqual(stopped.exception.code,0)
+                    factory.assert_called_once_with(expected,48000,None,'auto')
 
     @classmethod
     def setUpClass(cls):
@@ -123,6 +163,9 @@ class AnalyzerOptionTests(unittest.TestCase):
         self.assertIsInstance(candidate.onsets,ConfidencePeakDetector)
         self.assertNotIsInstance(main.onsets,ConfidencePeakDetector)
         metadata=describe_analyzer(candidate,'cnn_plucks_v6')
+        self.assertNotIn('EXPERIMENT',candidate.name)
+        self.assertIn('Main:',ANALYZERS['cnn_plucks_v6'])
+        self.assertIn('Benchmark:',ANALYZERS['cnn_plucks_v4'])
         self.assertEqual(metadata['kind'],'cnn_plucks_v6')
         self.assertEqual(metadata['configuration']['onset_confidence'],.55)
         self.assertEqual(metadata['configuration']['pitch_input_frames'],8)
